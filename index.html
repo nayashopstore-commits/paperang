@@ -92,6 +92,17 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .paper.empty canvas{display:none}
 .paper.empty .ph{display:block}
 .len{margin:18px 0 0;color:var(--mute);font-size:14px;text-align:center;min-height:1.5em}
+.sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+@media(min-width:600px){.sheet{align-items:center}}
+.sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000}
+.sheet h2{margin:0 0 4px}
+.opt{display:grid;gap:3px;text-align:left;min-height:66px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--deep)}
+.opt b{font:600 17px/1.2 Outfit,system-ui,sans-serif}
+.opt span{color:var(--mute);font-size:14px;line-height:1.4}
+.opt:hover{border-color:var(--gold)}
+.sheet-msg{margin:0;color:var(--bad);font-size:14px}
+.sheet-msg:empty{display:none}
+.ver{color:#6f78a3;font-size:13px;margin:12px 0 0}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#10162eeb;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px max(4vw,16px) calc(12px + env(safe-area-inset-bottom))}
 .bar .in{max-width:1240px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center}
 .prog{grid-column:1/-1;height:4px;border-radius:4px;background:var(--line);overflow:hidden}
@@ -181,14 +192,26 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <summary style="font-size:16px;margin-top:14px">Première connexion ?</summary>
       <ol>
         <li>Allumez l’imprimante et <b>fermez l’app Paperang</b> (elle garde la connexion pour elle).</li>
-        <li>Dans <b>Réglages › Bluetooth</b> du téléphone, appairez <b>Paperang_P2</b>. Si un code est demandé, essayez 0000.</li>
-        <li>Ouvrez cette page dans <b>Chrome</b>, touchez <b>Connecter</b> et choisissez l’imprimante dans la liste.</li>
+        <li>Touchez <b>Connecter</b>, puis <b>Bluetooth</b>, et choisissez l’imprimante dans la liste. Chrome peut demander l’accès aux appareils à proximité : acceptez.</li>
+        <li>Si elle n’apparaît pas, essayez <b>Bluetooth série</b> après l’avoir appairée dans <b>Réglages › Bluetooth</b> (code 0000 si demandé).</li>
       </ol>
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
-      <p class="hint">Fonctionne avec Chrome sur Android (version 138 ou plus récente) et avec Chrome ou Edge sur ordinateur. Pas sur iPhone, ni dans Firefox ou Safari.</p>
+      <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
+      <p class="ver">Version 2 · Bluetooth et Bluetooth série</p>
     </details>
   </section>
 </main>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+  <div class="card">
+    <h2 id="sheet-t">Connecter l’imprimante</h2>
+    <button class="opt" type="button" id="via-ble"><b>Bluetooth</b><span>Rien à appairer : choisissez « Paperang » dans la liste.</span></button>
+    <button class="opt" type="button" id="via-serial"><b>Bluetooth série</b><span>Si l’imprimante est appairée dans les réglages Bluetooth du téléphone.</span></button>
+    <p class="sheet-msg" id="sheet-msg" role="alert"></p>
+    <button class="ghost" type="button" id="via-all" hidden>Afficher tous les appareils Bluetooth</button>
+    <button class="ghost" type="button" id="sheet-x">Annuler</button>
+  </div>
+</div>
 
 <footer class="bar">
   <div class="in">
@@ -231,13 +254,22 @@ function frames(b) {
   return out;
 }
 
-/* ---------- Bluetooth via Web Serial ---------- */
-const hasSerial = 'serial' in navigator;
+/* ---------- Connexion : Bluetooth (BLE, Web Bluetooth) ou Bluetooth série (SPP, Web Serial) ---------- */
+const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+const SERIAL_OPTS = {allowedBluetoothServiceClassIds: [SPP], filters: [{bluetoothServiceClassId: SPP}]};
+const full = x => typeof x === 'number' ? '0000' + x.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb' : x;
+const BLE_SVC = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 0xff00, 0xff80, 0xfee7, 0xffe0, 0xae30, 0x18f0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+const BLE_WRITE_PREF = ['49535343-8841-43f4-a8d4-ecbe34729bb3', 0xff02, 0xff82, 0xfec7, 0xffe1, 0xae01, 0x2af1, 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'].map(full);
+const BLE_NAMES = ['Paperang', 'PAPERANG', 'paperang', 'MiaoMiaoJi', 'miaomiaoji', 'MMJ', 'P2'];
 const fp = document.featurePolicy;
-const blocked = hasSerial && fp && fp.allowsFeature && !fp.allowsFeature('serial');
-let port = null, writer = null, reader = null, loop = null, closing = false, busy = false, battery = null, state = 'off';
+const allowed = f => { try { return !fp || !fp.features().includes(f) || fp.allowsFeature(f); } catch (e) { return true; } };
+const hasSerial = 'serial' in navigator, hasBle = 'bluetooth' in navigator;
+const canSerial = hasSerial && allowed('serial'), canBle = hasBle && allowed('bluetooth');
+const blocked = (hasSerial || hasBle) && !canSerial && !canBle;
+let link = null, busy = false, battery = null, state = 'off', sheetDone = null;
 let rx = new Uint8Array(0);
 const waiters = new Set();
+const onRx = v => { rx = cat([rx, v]); if (rx.length > 16384) rx = rx.slice(-16384); waiters.forEach(f => f()); };
 
 function say(t) { $('#msg').textContent = t || ''; }
 function prog(f) { $('#progbar').style.width = Math.round(f * 100) + '%'; }
@@ -245,7 +277,7 @@ function notice(kind) {
   const n = $('#notice');
   n.innerHTML = kind === 'frame'
     ? '<strong>Le Bluetooth est bloqué dans cet affichage.</strong> Cette page est montrée dans un cadre (par exemple dans l’app Claude) qui n’autorise pas l’accès à l’imprimante. Ouvrez la page directement dans Chrome.'
-    : '<strong>Ce navigateur ne peut pas parler à l’imprimante.</strong> Ouvrez cette page dans Chrome sur Android (version 138 ou plus récente), ou dans Chrome ou Edge sur ordinateur. Sur iPhone, ce n’est pas possible. La page doit être ouverte en https.';
+    : '<strong>Ce navigateur ne peut pas parler à l’imprimante.</strong> Ouvrez cette page dans Chrome sur Android, ou dans Chrome ou Edge sur ordinateur. La page doit être ouverte en https.';
   n.hidden = false;
 }
 function setConn(s) {
@@ -258,75 +290,11 @@ function setConn(s) {
   $('#stage').classList.toggle('on', s === 'on');
   ui();
 }
-async function openPort(p) {
-  setConn('busy');
-  try {
-    await p.open({baudRate: 115200});
-  } catch (e) { setConn('off'); throw e; }
-  port = p; closing = false; rx = new Uint8Array(0);
-  writer = p.writable.getWriter();
-  loop = readLoop(p);
-  setConn('on');
-  const d = await query(0x10);
-  battery = d && d.length ? d[0] : null;
-  setConn('on');
-}
-async function connect() {
-  if (!hasSerial) { notice('na'); return false; }
-  if (blocked) { notice('frame'); return false; }
-  try {
-    const p = await navigator.serial.requestPort();
-    await openPort(p);
-    say('Imprimante connectée.');
-    return true;
-  } catch (e) {
-    setConn('off');
-    if (e.name === 'NotFoundError') say('Aucune imprimante choisie. Elle doit d’abord être appairée dans les réglages Bluetooth du téléphone.');
-    else if (e.name === 'SecurityError') notice('frame');
-    else say('Connexion impossible. Vérifiez que l’imprimante est allumée et que l’app Paperang est fermée. (' + (e.message || e.name) + ')');
-    return false;
-  }
-}
-async function readLoop(p) {
-  while (port === p && p.readable && !closing) {
-    let again = false;
-    reader = p.readable.getReader();
-    try {
-      for (;;) {
-        const r = await reader.read();
-        if (r.done) break;
-        if (r.value && r.value.length) {
-          rx = cat([rx, r.value]); if (rx.length > 16384) rx = rx.slice(-16384);
-          waiters.forEach(f => f());
-        }
-      }
-    } catch (e) { again = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'].includes(e.name); }
-    finally { try { reader.releaseLock(); } catch (e) {} reader = null; }
-    if (!again) break;
-  }
-  if (port === p && !closing) lost();
-}
-function lost() {
-  try { writer && writer.releaseLock(); } catch (e) {}
-  const p = port; port = null; writer = null; battery = null;
-  if (p) p.close().catch(() => {});
-  setConn('off'); say('Connexion perdue avec l’imprimante.');
-}
-async function disconnect() {
-  const p = port; if (!p) return;
-  closing = true;
-  try { if (reader) await reader.cancel(); } catch (e) {}
-  try { await loop; } catch (e) {}
-  try { writer.releaseLock(); } catch (e) {}
-  try { await p.close(); } catch (e) {}
-  port = null; writer = null; battery = null; closing = false;
-  setConn('off'); say('Imprimante déconnectée.');
-}
 async function send(b) {
-  if (!writer) throw new Error('imprimante non connectée');
-  await writer.write(b);
+  if (!link) throw new Error('imprimante non connectée');
+  await link.write(b);
 }
-function query(cmd, ms = 1500) {
+function query(cmd, ms = 1500, write = send) {
   return new Promise(res => {
     rx = new Uint8Array(0);
     let t = 0;
@@ -334,8 +302,117 @@ function query(cmd, ms = 1500) {
     const fin = v => { clearTimeout(t); waiters.delete(check); res(v); };
     t = setTimeout(() => fin(null), ms);
     waiters.add(check);
-    send(pkt(cmd, Uint8Array.of(1))).catch(() => fin(null));
+    Promise.resolve().then(() => write(pkt(cmd, Uint8Array.of(1)))).catch(() => fin(null));
   });
+}
+
+/* Bluetooth série : imprimante appairée dans les réglages du téléphone */
+async function openSerial(p) {
+  await p.open({baudRate: 115200});
+  const writer = p.writable.getWriter();
+  let reader = null, closing = false;
+  const L = {kind: 'serial', port: p};
+  const loop = (async () => {
+    while (p.readable && !closing) {
+      let again = false;
+      reader = p.readable.getReader();
+      try {
+        for (;;) { const r = await reader.read(); if (r.done) break; if (r.value && r.value.length) onRx(r.value); }
+      } catch (e) { again = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'].includes(e.name); }
+      finally { try { reader.releaseLock(); } catch (e) {} reader = null; }
+      if (!again) break;
+    }
+    if (!closing && link === L) lost();
+  })();
+  L.write = b => writer.write(b);
+  L.close = async () => {
+    closing = true;
+    try { if (reader) await reader.cancel(); } catch (e) {}
+    try { await loop; } catch (e) {}
+    try { writer.releaseLock(); } catch (e) {}
+    try { await p.close(); } catch (e) {}
+  };
+  return L;
+}
+
+/* Bluetooth (BLE) : pas d’appairage, on cherche le canal qui répond au protocole Paperang */
+async function openBle(dev) {
+  say('Connexion à ' + (dev.name || 'l’imprimante') + '…');
+  const gatt = await dev.gatt.connect();
+  const cands = [], notes = new Set();
+  for (const id of BLE_SVC) {
+    let svc; try { svc = await gatt.getPrimaryService(id); } catch (e) { continue; }
+    let chars = []; try { chars = await svc.getCharacteristics(); } catch (e) { continue; }
+    chars.filter(c => c.properties.notify || c.properties.indicate).forEach(c => notes.add(c));
+    chars.filter(c => c.properties.writeWithoutResponse || c.properties.write).forEach(c => cands.push(c));
+  }
+  if (!cands.length) { try { gatt.disconnect(); } catch (e) {} throw new Error('cet appareil n’a pas de canal d’impression connu'); }
+  const rank = c => { const i = BLE_WRITE_PREF.indexOf(c.uuid); return i < 0 ? 99 : i; };
+  cands.sort((a, b) => rank(a) - rank(b));
+  const handler = e => { const v = e.target.value; onRx(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength))); };
+  for (const n of notes) { try { await n.startNotifications(); n.addEventListener('characteristicvaluechanged', handler); } catch (e) {} }
+  const writerFor = c => async b => {
+    for (let i = 0; i < b.length; i += 20) {
+      const part = b.slice(i, i + 20);
+      if (c.properties.writeWithoutResponse) await c.writeValueWithoutResponse(part); else await c.writeValueWithResponse(part);
+    }
+  };
+  say('Recherche du canal d’impression…');
+  let chosen = null, bat = null;
+  for (const c of cands.slice(0, 10)) {
+    const w = writerFor(c), d = await query(0x10, 1300, w);
+    if (d) { chosen = w; bat = d.length ? d[0] : null; break; }
+  }
+  const L = {kind: 'ble', dev, unsure: !chosen, battery: bat, write: chosen || writerFor(cands[0])};
+  L.close = async () => { L.closing = true; try { gatt.disconnect(); } catch (e) {} };
+  dev.addEventListener('gattserverdisconnected', () => { if (link === L && !L.closing) lost(); });
+  return L;
+}
+
+/* Choix de la méthode (fenêtre) */
+function connect() {
+  if (blocked) { notice('frame'); return Promise.resolve(false); }
+  if (!canSerial && !canBle) { notice('na'); return Promise.resolve(false); }
+  let last = null; try { last = localStorage.getItem('pp2-via'); } catch (e) {}
+  $('#via-ble').hidden = !canBle; $('#via-serial').hidden = !canSerial; $('#via-all').hidden = true;
+  if (last === 'serial') $('#via-serial').after($('#via-ble')); else $('#via-ble').after($('#via-serial'));
+  $('#sheet-msg').textContent = '';
+  $('#sheet').hidden = false;
+  $('#sheet').querySelector('button:not([hidden])').focus();
+  return new Promise(r => { sheetDone = r; });
+}
+function endSheet(v) { $('#sheet').hidden = true; const r = sheetDone; sheetDone = null; if (r) r(v); }
+async function go(kind, opener) {
+  let pending;
+  try { pending = opener(); } catch (e) { pending = Promise.reject(e); }
+  setConn('busy');
+  try {
+    const L = await pending;
+    link = L; battery = L.battery != null ? L.battery : null;
+    if (L.kind === 'serial') { const d = await query(0x10); battery = d && d.length ? d[0] : null; }
+    try { localStorage.setItem('pp2-via', kind); } catch (e) {}
+    setConn('on');
+    say(L.unsure ? 'Connectée, mais l’imprimante n’a pas répondu. Essayez « Page de test ».' : 'Imprimante connectée.');
+    endSheet(true);
+  } catch (e) {
+    setConn('off');
+    const m = $('#sheet-msg');
+    if (e.name === 'SecurityError') { endSheet(false); notice('frame'); return; }
+    if (e.name === 'NotFoundError' && kind === 'ble') { m.textContent = 'Imprimante absente de la liste ? Affichez tous les appareils, ou essayez « Bluetooth série ».'; $('#via-all').hidden = false; }
+    else if (e.name === 'NotFoundError') m.textContent = 'Aucune imprimante appairée n’a été trouvée. Essayez « Bluetooth », sans appairage.';
+    else m.textContent = 'Connexion impossible : ' + (e.message || e.name) + '. Vérifiez que l’imprimante est allumée et que l’app Paperang est fermée.';
+  }
+}
+function lost() {
+  const L = link; link = null; battery = null;
+  if (L) L.close().catch(() => {});
+  setConn('off'); say('Connexion perdue avec l’imprimante.');
+}
+async function disconnect() {
+  const L = link; if (!L) return;
+  link = null; battery = null;
+  try { await L.close(); } catch (e) {}
+  setConn('off'); say('Imprimante déconnectée.');
 }
 
 /* ---------- Image : sources → luminance 576 px → 1 bit ---------- */
@@ -511,7 +588,7 @@ async function onFile(f) {
 /* ---------- Impression ---------- */
 async function doPrint() {
   if (busy || !out) return;
-  if (!port && !(await connect())) return;
+  if (!link && !(await connect())) return;
   busy = true; ui(); $('#stage').classList.add('printing');
   try {
     await send(cat([pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(50))]));
@@ -519,7 +596,7 @@ async function doPrint() {
     let batch = [];
     for (let k = 0; k < total; k++) {
       batch.push(pkt(0x00, out.bits.subarray(k * per * LB, Math.min(rows, (k + 1) * per) * LB), total - k - 1));
-      if (batch.length === 6 || k === total - 1) { await send(cat(batch)); batch = []; prog((k + 1) / total); say('Envoi… ' + Math.round((k + 1) / total * 100) + ' %'); }
+      if (batch.length === (link.kind === 'ble' ? 1 : 6) || k === total - 1) { await send(cat(batch)); batch = []; prog((k + 1) / total); say('Envoi… ' + Math.round((k + 1) / total * 100) + ' %'); }
     }
     if (+S.feed > 0) await send(pkt(0x1A, u16(+S.feed)));
     say('Impression envoyée.');
@@ -532,7 +609,7 @@ async function doPrint() {
 }
 async function simple(bytes, label) {
   if (busy) return;
-  if (!port && !(await connect())) return;
+  if (!link && !(await connect())) return;
   busy = true; ui();
   try { await send(bytes); say(label); } catch (e) { say('Échec : ' + (e.message || e.name)); }
   finally { busy = false; ui(); }
@@ -540,12 +617,12 @@ async function simple(bytes, label) {
 
 /* ---------- Interface ---------- */
 function ui() {
-  const ok = hasSerial && !blocked;
+  const ok = canSerial || canBle;
   const p = $('#print');
   p.disabled = !out || busy || !ok || state === 'busy';
-  p.textContent = busy ? 'Impression…' : port ? 'Imprimer' : 'Connecter et imprimer';
+  p.textContent = busy ? 'Impression…' : link ? 'Imprimer' : 'Connecter et imprimer';
   for (const id of ['#feedbtn', '#testbtn']) $(id).disabled = busy || !ok || state === 'busy';
-  $('#discbtn').disabled = !port || busy;
+  $('#discbtn').disabled = !link || busy;
   $('#thrrow').hidden = S.tab === 'file' && !!+S.dither;
   $('#rendu').hidden = S.tab === 'text';
   document.querySelectorAll('[data-set]').forEach(b => { const [k, v] = b.dataset.set.split(':'); b.setAttribute('aria-pressed', String(S[k]) === v); });
@@ -598,12 +675,23 @@ $('#txt').addEventListener('input', () => { try { localStorage.setItem('pp2-txt'
 
 syncInputs();
 $('#pane-file').hidden = S.tab !== 'file'; $('#pane-text').hidden = S.tab !== 'text';
-if (!hasSerial) { notice('na'); setConn('na'); }
-else if (blocked) { notice('frame'); setConn('na'); }
+if (blocked) { notice('frame'); setConn('na'); }
+else if (!canSerial && !canBle) { notice('na'); setConn('na'); }
 else {
   setConn('off');
-  navigator.serial.getPorts().then(ps => { if (ps.length === 1) openPort(ps[0]).then(() => say('Imprimante reconnectée.')).catch(() => setConn('off')); }).catch(() => {});
+  if (canSerial) navigator.serial.getPorts().then(ps => {
+    if (ps.length !== 1 || link) return;
+    setConn('busy');
+    openSerial(ps[0]).then(async L => { link = L; const d = await query(0x10); battery = d && d.length ? d[0] : null; setConn('on'); say('Imprimante reconnectée.'); })
+      .catch(() => setConn('off'));
+  }).catch(() => {});
 }
+$('#via-ble').addEventListener('click', () => go('ble', () => navigator.bluetooth.requestDevice({filters: BLE_NAMES.map(namePrefix => ({namePrefix})), optionalServices: BLE_SVC}).then(openBle)));
+$('#via-all').addEventListener('click', () => go('ble', () => navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: BLE_SVC}).then(openBle)));
+$('#via-serial').addEventListener('click', () => go('serial', () => navigator.serial.requestPort(SERIAL_OPTS).then(openSerial)));
+$('#sheet-x').addEventListener('click', () => endSheet(false));
+$('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) endSheet(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) endSheet(false); });
 if ($('#txt').value.trim()) textLater();
 
 /* ---------- App installée : hors ligne + menu « Partager » d'Android ---------- */
@@ -623,7 +711,7 @@ async function receiveShare() {
       $('#txt').value = await rt.text(); setTab('text'); textLater();
     }
     await c.delete('shared-file'); await c.delete('shared-text');
-    if (rf || rt) say(port ? 'Prêt à imprimer.' : 'Reçu. Touchez « Connecter et imprimer ».');
+    if (rf || rt) say(link ? 'Prêt à imprimer.' : 'Reçu. Touchez « Connecter et imprimer ».');
   } catch (e) {}
 }
 receiveShare();
