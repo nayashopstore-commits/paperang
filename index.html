@@ -99,6 +99,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .tints button{width:44px;height:44px;border-radius:50%;background:var(--t);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
 .tints button[aria-pressed=true]{box-shadow:0 0 0 3px var(--gold)}
 .lbl{margin:10px 0 8px;font-size:15px}
+.hot{color:var(--bad)!important;font-weight:700}
+.warn{margin:4px 0 6px;padding:10px 12px;border-radius:10px;background:#2a1830;border:1px solid #7a4a52;color:var(--bad);font-size:14px}
 .sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 @media(min-width:600px){.sheet{align-items:center}}
 .sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000}
@@ -187,6 +189,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
     <div class="gap"></div>
     <div class="row"><label for="heat">Densité (chauffe)</label><input type="range" id="heat" data-k="heat" min="20" max="100" step="5"><output data-o="heat"></output></div>
+    <label class="sw"><span>Chauffe renforcée<small>Permet d’aller jusqu’à 150 %</small></span><input type="checkbox" data-k="boost"></label>
+    <p class="warn" id="boostwarn">Au-delà de 100 %, on sort des valeurs prévues par le fabricant : la tête chauffe davantage, le papier peut griser ou coller, et l’imprimante peut aussi ignorer la valeur. Laissez-la refroidir entre deux longues impressions et revenez à 100 % si elle se comporte bizarrement.</p>
     <div id="strokerow">
       <p class="lbl">Épaisseur du trait</p>
       <div class="seg" role="group" aria-label="Épaisseur du trait">
@@ -236,7 +240,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </ol>
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
       <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
-      <p class="ver">Version 3 · Papier et noirceur</p>
+      <p class="ver">Version 4 · Chauffe jusqu’à 150 %</p>
     </details>
   </section>
 </main>
@@ -265,7 +269,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const $ = s => document.querySelector(s);
 const W = 576, LB = 72, MAXH = 16000, DPI = 300;
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, custom:{}, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
+const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
 let S = {...DEF, custom: {}};
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
 if (!S.custom || typeof S.custom !== 'object') S.custom = {};
@@ -281,8 +285,9 @@ const paperBg = () => (PAPERS[S.paper] || PAPERS.standard).bg || TINTS[S.tint] |
 function applyPaper(p) {
   S.paper = PAPERS[p] ? p : 'standard';
   const c = S.custom[S.paper] || PAPERS[S.paper];
-  S.heat = c.heat; S.stroke = c.stroke;
+  S.heat = Math.min(c.heat, heatMax()); S.stroke = c.stroke;
 }
+const heatMax = () => S.boost ? 150 : 100;
 const remember = () => { S.custom[S.paper] = {heat: +S.heat, stroke: +S.stroke}; };
 const save = () => { try { localStorage.setItem('pp2-set', JSON.stringify(S)); } catch (e) {} };
 
@@ -680,7 +685,7 @@ function doPrint() {
   if (busy || !out) return;
   const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(50)), ...bitmapPkts(out.bits, out.h)];
   if (+S.feed > 0) list.push(pkt(0x1A, u16(+S.feed)));
-  return runJob(list, 'Impression envoyée.');
+  return runJob(list, +S.heat > 100 ? 'Impression envoyée (chauffe ' + S.heat + ' %). Laissez refroidir l’imprimante entre deux longues impressions.' : 'Impression envoyée.');
 }
 function calibBlock(level) {
   const H = 150, c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -698,7 +703,7 @@ function calibBlock(level) {
 function calibration() {
   if (busy) return;
   const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x1A, u16(50))];
-  for (const L of [50, 60, 70, 80, 90, 100]) {
+  for (const L of S.boost ? [70, 90, 100, 115, 130, 150] : [50, 60, 70, 80, 90, 100]) {
     const b = calibBlock(L);
     list.push(pkt(0x19, u16(L)), ...bitmapPkts(b.bits, b.h), pkt(0x1A, u16(30)));
   }
@@ -724,6 +729,8 @@ function ui() {
   $('#thrrow').hidden = S.tab === 'file' && !!+S.dither;
   $('#strokerow').hidden = S.tab === 'file' && !!+S.dither;
   $('#tints').hidden = S.paper !== 'couleur';
+  $('#boostwarn').hidden = !S.boost;
+  $('[data-o="heat"]').classList.toggle('hot', +S.heat > 100);
   const bg = paperBg(); $('#paper').style.background = bg; $('.paperwrap').style.setProperty('--paper', bg);
   for (const id of ['#calib']) $(id).disabled = busy || !ok || state === 'busy';
   $('#rendu').hidden = S.tab === 'text';
@@ -734,6 +741,8 @@ function ui() {
   });
 }
 function syncInputs() {
+  $('#heat').max = heatMax();
+  if (+S.heat > heatMax()) S.heat = heatMax();
   document.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k]; });
   ui();
 }
@@ -746,6 +755,7 @@ document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input',
   const k = el.dataset.k;
   S[k] = el.type === 'checkbox' ? el.checked : +el.value;
   if (k === 'heat') remember();
+  if (k === 'boost') { if (!S.boost && +S.heat > 100) { S.heat = 100; remember(); } save(); syncInputs(); say(S.boost ? 'Chauffe renforcée activée : la Densité peut monter jusqu’à 150 %.' : 'Chauffe limitée à 100 %.'); return; }
   save(); ui();
   if (k === 'rotate') { if (S.tab === 'text') textLater(); else later(true); }
   else if (k === 'size' || k === 'bold') textLater();
@@ -762,7 +772,7 @@ document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click',
 }));
 $('#reset').addEventListener('click', () => { const tab = S.tab; S = {...DEF, tab, custom: {}}; save(); syncInputs(); textLater(); later(true); });
 $('#maxblack').addEventListener('click', () => {
-  S.heat = 100; S.stroke = Math.max(+S.stroke, 1); S.thresh = Math.max(+S.thresh, 170); remember();
+  S.heat = heatMax(); S.stroke = Math.max(+S.stroke, 1); S.thresh = Math.max(+S.thresh, 170); remember();
   save(); syncInputs(); later(false);
   say('Réglé pour un noir maximal sur ce papier.');
 });
