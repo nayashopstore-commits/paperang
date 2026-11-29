@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10162e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Paperang P2 Direct</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calme et nocturne, un outil de poche ; phrases courtes, en français.
+   IDEA: le rouleau « nuit étoilée » qui sort de la fente de la P2.
+   PICTURE: la fente de l'imprimante avec sa lueur bleue, et le ticket blanc qui en sort : l'aperçu exact, point par point.
+   COLOUR and TYPE: nuit #10162e, panneaux #182049, or #e3b64f, papier #fbfbf7, LED #5b8cff ; Outfit 600 + DM Sans.
+   LAYOUT: téléphone d'abord (source, ticket, réglages, barre d'impression fixe) ; deux colonnes au-delà de 900px. */
+:root{color-scheme:dark;--bg:#10162e;--panel:#182049;--deep:#0c1126;--line:#2b3670;--ink:#eef0fa;--mute:#aab2d6;--gold:#e3b64f;--gold-ink:#1d1704;--paper:#fbfbf7;--led:#5b8cff;--bad:#ffb4a8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(1200px 500px at 80% -10%,#24306a 0,transparent 60%),radial-gradient(circle at 20% 30%,#e3b64f55 0 1px,transparent 2px) 0 0/180px 160px,radial-gradient(circle at 70% 80%,#ffffff40 0 1px,transparent 2px) 0 0/230px 210px,var(--bg);color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.top{max-width:1240px;margin:auto;padding:18px max(4vw,16px) 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}
+.brand svg{width:40px;height:40px;flex:none}
+h1{font:600 clamp(26px,5vw,36px)/1.05 Outfit,system-ui,sans-serif;margin:0;letter-spacing:-.01em}
+.sub{margin:2px 0 0;color:var(--mute);font-size:14px}
+.pill{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-weight:500;white-space:nowrap}
+.pill i{width:10px;height:10px;border-radius:50%;background:#5c648a;flex:none}
+.pill.on i{background:var(--led);box-shadow:0 0 12px var(--led)}
+.pill.busy i{background:var(--gold);animation:blink .9s infinite}
+.pill:disabled{cursor:default;opacity:.8}
+@keyframes blink{50%{opacity:.25}}
+.wrap{max-width:1240px;margin:auto;padding:0 max(4vw,16px) 150px;display:grid;gap:18px}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.wrap>*{grid-column:1}.stage{grid-column:2;grid-row:1/span 4;position:sticky;top:16px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.card h2{font:600 18px/1.2 Outfit,system-ui,sans-serif;margin:0 0 10px}
+.notice{border-color:#7a4a52;background:#2a1830;color:var(--bad)}
+.notice strong{color:var(--ink)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;background:var(--deep);border-radius:12px}
+.seg button{min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--mute);font-weight:500}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pick{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;min-height:68px;margin-top:14px;border:1.5px dashed #4d5899;border-radius:14px;font-weight:500;cursor:pointer;text-align:center;padding:10px}
+.pick:hover{border-color:var(--gold)}
+.pick:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.pick svg{width:22px;height:22px;flex:none;color:var(--gold)}
+.hint{color:var(--mute);font-size:14px;margin:10px 0 0}
+.fname{margin:10px 0 0;font-weight:500;overflow-wrap:anywhere}
+textarea{display:block;width:100%;min-height:150px;margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--deep);font-size:16px;resize:vertical}
+input[type=text]{width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--deep);font-size:16px}
+.row{display:grid;grid-template-columns:8.2em minmax(0,1fr) 3.4em;align-items:center;gap:10px;min-height:46px}
+.row label{font-size:15px}
+.row output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums;font-size:15px}
+input[type=range]{width:100%;height:30px;accent-color:var(--gold);margin:0}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;font-size:15px;cursor:pointer}
+.sw small{display:block;color:var(--mute);font-size:13px}
+.sw input{appearance:none;-webkit-appearance:none;flex:none;width:50px;height:30px;border-radius:99px;background:var(--line);position:relative;transition:background .2s;margin:0;cursor:pointer}
+.sw input::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .2s}
+.sw input:checked{background:var(--gold)}
+.sw input:checked::before{transform:translateX(20px);background:var(--gold-ink)}
+.gap{height:10px}
+details summary{cursor:pointer;font:600 18px/1.2 Outfit,system-ui,sans-serif;min-height:30px;list-style-position:outside}
+details[open] summary{margin-bottom:10px}
+.help ol{margin:8px 0 0;padding-left:1.3em;color:var(--mute)}
+.help li{margin:6px 0}
+.help b{color:var(--ink);font-weight:500}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+.ghost{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:transparent;font-weight:500}
+.ghost:hover:not(:disabled){border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stage{display:flex;flex-direction:column;align-items:center;padding-top:4px}
+.device{position:relative;z-index:2;width:min(100%,420px);height:70px;border-radius:24px 24px 16px 16px;background:linear-gradient(#ffffff,#dfe2ec);box-shadow:0 22px 40px -20px #000c,inset 0 -4px 0 #c6cbdb}
+.device::before{content:"";position:absolute;left:22px;top:16px;width:46px;height:6px;border-radius:4px;background:#d3d7e4}
+.slot{position:absolute;left:13%;right:13%;bottom:18px;height:10px;border-radius:6px;background:#1b2240;box-shadow:inset 0 2px 3px #000}
+.glow{position:absolute;left:4%;right:4%;bottom:-9px;height:4px;border-radius:4px;background:var(--led);filter:blur(4px);opacity:.15;transition:opacity .4s}
+.stage.on .glow{opacity:.9}
+.stage.printing .glow{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+.paperwrap{position:relative;width:calc(min(100%,420px) * .67);margin-top:-28px;filter:drop-shadow(0 14px 18px #0008)}
+.paperwrap::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:10px;background:linear-gradient(135deg,var(--paper) 50%,transparent 50%) 0 0/12px 10px,linear-gradient(225deg,var(--paper) 50%,transparent 50%) 0 0/12px 10px}
+.paper{background:var(--paper);padding:40px 7.9% 18px;max-height:72vh;overflow-y:auto;overscroll-behavior:contain;min-height:280px}
+.stage.printing .paper{animation:feed 1.4s ease-out}
+@keyframes feed{from{transform:translateY(-16px)}to{transform:none}}
+.paper canvas{display:block;width:100%;height:auto}
+.ph{display:none;margin:60px 0 40px;text-align:center;color:#6a6f86;font-size:15px}
+.ph svg{display:block;margin:0 auto 12px;width:38px;height:38px;color:var(--gold)}
+.paper.empty canvas{display:none}
+.paper.empty .ph{display:block}
+.len{margin:18px 0 0;color:var(--mute);font-size:14px;text-align:center;min-height:1.5em}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:0 15px;border-radius:999px;border:1px solid var(--line);background:var(--deep);color:var(--mute);font-weight:500}
+.chips button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tints{display:flex;gap:12px;margin-top:12px}
+.tints button{width:44px;height:44px;border-radius:50%;background:var(--t);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.tints button[aria-pressed=true]{box-shadow:0 0 0 3px var(--gold)}
+.lbl{margin:10px 0 8px;font-size:15px}
+.hot{color:var(--bad)!important;font-weight:700}
+.warn{margin:4px 0 6px;padding:10px 12px;border-radius:10px;background:#2a1830;border:1px solid #7a4a52;color:var(--bad);font-size:14px}
+.sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+@media(min-width:600px){.sheet{align-items:center}}
+.sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000}
+.sheet h2{margin:0 0 4px}
+.opt{display:grid;gap:3px;text-align:left;min-height:66px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--deep)}
+.opt b{font:600 17px/1.2 Outfit,system-ui,sans-serif}
+.opt span{color:var(--mute);font-size:14px;line-height:1.4}
+.opt:hover{border-color:var(--gold)}
+.sheet-msg{margin:0;color:var(--bad);font-size:14px}
+.sheet-msg:empty{display:none}
+.ver{color:#6f78a3;font-size:13px;margin:12px 0 0}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#10162eeb;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px max(4vw,16px) calc(12px + env(safe-area-inset-bottom))}
+.bar .in{max-width:1240px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center}
+.prog{grid-column:1/-1;height:4px;border-radius:4px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+.msg{margin:0;font-size:14px;color:var(--mute);min-height:1.4em}
+.primary{min-height:54px;min-width:220px;padding:0 26px;border:0;border-radius:14px;background:var(--gold);color:var(--gold-ink);font:600 18px Outfit,system-ui,sans-serif;box-shadow:0 8px 24px -10px #e3b64faa}
+@media(max-width:600px){.bar .in{grid-template-columns:1fr}.primary{width:100%;min-width:0}.msg{order:-1}.row{grid-template-columns:6.8em minmax(0,1fr) 3em}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#182049" stroke="#2b3670"/><path d="M24 9a11 11 0 1 0 7 19A12 12 0 0 1 24 9z" fill="#e3b64f"/><path d="M11 11l1 2.2 2.2 1-2.2 1L11 17.4l-1-2.2-2.2-1 2.2-1z" fill="#e3b64f"/></svg>
+    <div><h1>Paperang P2</h1><p class="sub">Impression directe en Bluetooth, sans l’app officielle</p></div>
+  </div>
+  <button class="pill" id="conn" type="button"><i></i><span>Connecter</span></button>
+</header>
+
+<main class="wrap">
+  <section class="card notice" id="notice" hidden></section>
+
+  <section class="card" aria-label="Que voulez-vous imprimer ?">
+    <div class="seg" role="group" aria-label="Source">
+      <button type="button" data-set="tab:file">Photo ou PDF</button>
+      <button type="button" data-set="tab:text">Texte</button>
+    </div>
+    <div id="pane-file">
+      <label class="pick"><input type="file" id="file" accept="image/*,application/pdf,.pdf,.txt,text/plain">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span>Choisir une photo ou un PDF</span></label>
+      <p class="fname" id="fname" hidden></p>
+      <div id="pdfopts" hidden>
+        <div class="gap"></div>
+        <div class="row" style="grid-template-columns:8.2em minmax(0,1fr)"><label for="pages">Pages</label><input type="text" id="pages" inputmode="numeric" placeholder="toutes (ex. 1-3, 5)"></div>
+      </div>
+      <p class="hint">JPG, PNG, WebP, GIF ou PDF. Vous pouvez aussi glisser ou coller une image ici.</p>
+    </div>
+    <div id="pane-text" hidden>
+      <textarea id="txt" placeholder="Écrivez votre texte : liste de courses, note, étiquette…"></textarea>
+      <div class="gap"></div>
+      <div class="row"><label for="size">Taille</label><input type="range" id="size" data-k="size" min="16" max="96" step="2"><output data-o="size"></output></div>
+      <div class="seg" role="group" aria-label="Alignement">
+        <button type="button" data-set="align:left">Gauche</button>
+        <button type="button" data-set="align:center">Centré</button>
+        <button type="button" data-set="align:right">Droite</button>
+      </div>
+      <label class="sw">Gras<input type="checkbox" data-k="bold"></label>
+    </div>
+  </section>
+
+  <section class="stage" id="stage" aria-label="Aperçu du ticket">
+    <div class="device"><div class="slot"><span class="glow"></span></div></div>
+    <div class="paperwrap"><div class="paper empty" id="paper">
+      <canvas id="pv" width="576" height="1" aria-label="Aperçu exact de l’impression"></canvas>
+      <p class="ph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z" fill="currentColor"/></svg>L’aperçu exact apparaîtra ici,<br>point par point.</p>
+    </div></div>
+    <p class="len" id="len"></p>
+  </section>
+
+  <section class="card" aria-labelledby="paper-t">
+    <h2 id="paper-t">Papier et noirceur</h2>
+    <div class="chips" role="group" aria-label="Type de papier">
+      <button type="button" data-set="paper:standard">Standard</button>
+      <button type="button" data-set="paper:longue">Longue durée</button>
+      <button type="button" data-set="paper:sticker">Autocollant</button>
+      <button type="button" data-set="paper:couleur">Couleur</button>
+      <button type="button" data-set="paper:transparent">Transparent</button>
+    </div>
+    <div class="tints" id="tints" role="group" aria-label="Couleur du papier">
+      <button type="button" data-set="tint:jaune" style="--t:#f6e38c" aria-label="Jaune"></button>
+      <button type="button" data-set="tint:rose" style="--t:#f5c6d5" aria-label="Rose"></button>
+      <button type="button" data-set="tint:bleu" style="--t:#bcdaf1" aria-label="Bleu"></button>
+      <button type="button" data-set="tint:vert" style="--t:#cbe8bf" aria-label="Vert"></button>
+    </div>
+    <div class="gap"></div>
+    <div class="row"><label for="heat">Densité (chauffe)</label><input type="range" id="heat" data-k="heat" min="20" max="100" step="5"><output data-o="heat"></output></div>
+    <label class="sw"><span>Chauffe renforcée<small>Permet d’aller jusqu’à 150 %</small></span><input type="checkbox" data-k="boost"></label>
+    <p class="warn" id="boostwarn">Au-delà de 100 %, on sort des valeurs prévues par le fabricant : la tête chauffe davantage, le papier peut griser ou coller, et l’imprimante peut aussi ignorer la valeur. Laissez-la refroidir entre deux longues impressions et revenez à 100 % si elle se comporte bizarrement.</p>
+    <div id="strokerow">
+      <p class="lbl">Épaisseur du trait</p>
+      <div class="seg" role="group" aria-label="Épaisseur du trait">
+        <button type="button" data-set="stroke:0">Normale</button>
+        <button type="button" data-set="stroke:1">Épaisse</button>
+        <button type="button" data-set="stroke:2">Maxi</button>
+      </div>
+    </div>
+    <p class="lbl">Vitesse d’impression</p>
+    <div class="chips" role="group" aria-label="Vitesse d’impression">
+      <button type="button" data-set="speed:rapide">Normale</button>
+      <button type="button" data-set="speed:lente">Lente</button>
+      <button type="button" data-set="speed:tres">Très lente</button>
+      <button type="button" data-set="speed:extreme">Extrême</button>
+    </div>
+    <p class="hint" id="speedinfo"></p>
+    <div class="gap"></div>
+    <div class="tools">
+      <button class="ghost" type="button" id="maxblack">Noir maximal</button>
+      <button class="ghost" type="button" id="calib">Imprimer la bande de calibrage</button>
+      <button class="ghost" type="button" id="speedtest">Tester les vitesses</button>
+    </div>
+    <p class="hint">Chaque papier garde ses propres réglages. Pour un résultat parfait : imprimez la bande de calibrage, repérez le chiffre le plus noir sans bavure, puis mettez la Densité sur ce chiffre.</p>
+  </section>
+
+  <section class="card">
+    <details open>
+      <summary>Réglages de l’image</summary>
+      <div class="seg" role="group" aria-label="Rendu" id="rendu">
+        <button type="button" data-set="dither:1">Photo (tramé)</button>
+        <button type="button" data-set="dither:0">Texte net</button>
+      </div>
+      <div class="gap"></div>
+      <div class="row"><label for="bright">Luminosité</label><input type="range" id="bright" data-k="bright" min="-100" max="100" step="5"><output data-o="bright"></output></div>
+      <div class="row"><label for="contrast">Contraste</label><input type="range" id="contrast" data-k="contrast" min="40" max="220" step="5"><output data-o="contrast"></output></div>
+      <div class="row" id="thrrow"><label for="thresh">Seuil du noir</label><input type="range" id="thresh" data-k="thresh" min="40" max="230" step="2"><output data-o="thresh"></output></div>
+      <div class="row"><label for="feed">Papier en fin</label><input type="range" id="feed" data-k="feed" min="0" max="600" step="50"><output data-o="feed"></output></div>
+      <label class="sw"><span>Tourner de 90°<small>Pour les photos en paysage et les bannières de texte</small></span><input type="checkbox" data-k="rotate"></label>
+      <button class="ghost" type="button" id="reset">Réglages par défaut</button>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Imprimante</h2>
+    <div class="tools">
+      <button class="ghost" type="button" id="feedbtn">Avancer le papier</button>
+      <button class="ghost" type="button" id="testbtn">Page de test</button>
+      <button class="ghost" type="button" id="discbtn">Déconnecter</button>
+    </div>
+    <details class="help">
+      <summary style="font-size:16px;margin-top:14px">Première connexion ?</summary>
+      <ol>
+        <li>Allumez l’imprimante et <b>fermez l’app Paperang</b> (elle garde la connexion pour elle).</li>
+        <li>Touchez <b>Connecter</b>, puis <b>Bluetooth</b>, et choisissez l’imprimante dans la liste. Chrome peut demander l’accès aux appareils à proximité : acceptez.</li>
+        <li>Si elle n’apparaît pas, essayez <b>Bluetooth série</b> après l’avoir appairée dans <b>Réglages › Bluetooth</b> (code 0000 si demandé).</li>
+      </ol>
+      <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
+      <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
+      <p class="ver">Version 5 · Vitesse d’impression</p>
+    </details>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+  <div class="card">
+    <h2 id="sheet-t">Connecter l’imprimante</h2>
+    <button class="opt" type="button" id="via-ble"><b>Bluetooth</b><span>Rien à appairer : choisissez « Paperang » dans la liste.</span></button>
+    <button class="opt" type="button" id="via-serial"><b>Bluetooth série</b><span>Si l’imprimante est appairée dans les réglages Bluetooth du téléphone.</span></button>
+    <p class="sheet-msg" id="sheet-msg" role="alert"></p>
+    <button class="ghost" type="button" id="via-all" hidden>Afficher tous les appareils Bluetooth</button>
+    <button class="ghost" type="button" id="sheet-x">Annuler</button>
+  </div>
+</div>
+
+<footer class="bar">
+  <div class="in">
+    <div class="prog" aria-hidden="true"><i id="progbar"></i></div>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    <button class="primary" type="button" id="print" disabled>Imprimer</button>
+  </div>
+</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const W = 576, LB = 72, MAXH = 16000, DPI = 300;
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, speed:'rapide', custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
+let S = {...DEF, custom: {}};
+try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
+if (!S.custom || typeof S.custom !== 'object') S.custom = {};
+const PAPERS = {
+  standard: {heat: 75, stroke: 0, speed: 'rapide', bg: '#fbfbf7'},
+  longue: {heat: 90, stroke: 0, speed: 'rapide', bg: '#fbfbf7'},
+  sticker: {heat: 95, stroke: 1, speed: 'tres', bg: '#ffffff'},
+  couleur: {heat: 85, stroke: 0, speed: 'rapide', bg: null},
+  transparent: {heat: 100, stroke: 1, speed: 'tres', bg: '#e3eaee'}
+};
+/* La P2 n'a pas de commande de vitesse : en mode lent, l'app envoie l'image ligne par ligne, au rythme choisi. */
+const SPEEDS = {rapide: {rate: 0, rpp: 14, name: 'Normale'}, lente: {rate: 140, rpp: 2, name: 'Lente'}, tres: {rate: 70, rpp: 1, name: 'Très lente'}, extreme: {rate: 25, rpp: 1, name: 'Extrême'}};
+const speedOf = () => SPEEDS[S.speed] || SPEEDS.rapide;
+const TINTS = {jaune: '#f6e38c', rose: '#f5c6d5', bleu: '#bcdaf1', vert: '#cbe8bf'};
+const paperBg = () => (PAPERS[S.paper] || PAPERS.standard).bg || TINTS[S.tint] || TINTS.jaune;
+function applyPaper(p) {
+  S.paper = PAPERS[p] ? p : 'standard';
+  const c = S.custom[S.paper] || PAPERS[S.paper];
+  S.heat = Math.min(c.heat, heatMax()); S.stroke = c.stroke;
+  S.speed = SPEEDS[c.speed] ? c.speed : PAPERS[S.paper].speed;
+}
+const heatMax = () => S.boost ? 150 : 100;
+const remember = () => { S.custom[S.paper] = {heat: +S.heat, stroke: +S.stroke, speed: S.speed}; };
+const save = () => { try { localStorage.setItem('pp2-set', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- Protocole Paperang (trame 0x02 … 0x03, CRC32 graine 0x35769521) ---------- */
+const TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); TABLE[n] = c >>> 0; }
+const crc = d => { let c = (0x35769521 ^ 0xFFFFFFFF) >>> 0; for (let i = 0; i < d.length; i++) c = TABLE[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const pkt = (cmd, data = new Uint8Array(0), remain = 0) => {
+  const p = new Uint8Array(data.length + 10), v = new DataView(p.buffer);
+  p[0] = 2; p[1] = cmd; p[2] = remain & 255; v.setUint16(3, data.length, true);
+  p.set(data, 5); v.setUint32(5 + data.length, crc(data), true); p[p.length - 1] = 3; return p;
+};
+const u16 = n => Uint8Array.of(n & 255, (n >> 8) & 255);
+const cat = a => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+function frames(b) {
+  const out = []; let i = 0;
+  while (i + 10 <= b.length) {
+    if (b[i] !== 2) { i++; continue; }
+    const len = b[i + 3] | (b[i + 4] << 8), end = i + 10 + len;
+    if (end > b.length) break;
+    if (b[end - 1] !== 3) { i++; continue; }
+    out.push({cmd: b[i + 1], data: b.slice(i + 5, i + 5 + len)}); i = end;
+  }
+  return out;
+}
+
+/* ---------- Connexion : Bluetooth (BLE, Web Bluetooth) ou Bluetooth série (SPP, Web Serial) ---------- */
+const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+const SERIAL_OPTS = {allowedBluetoothServiceClassIds: [SPP], filters: [{bluetoothServiceClassId: SPP}]};
+const full = x => typeof x === 'number' ? '0000' + x.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb' : x;
+const BLE_SVC = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 0xff00, 0xff80, 0xfee7, 0xffe0, 0xae30, 0x18f0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+const BLE_WRITE_PREF = ['49535343-8841-43f4-a8d4-ecbe34729bb3', 0xff02, 0xff82, 0xfec7, 0xffe1, 0xae01, 0x2af1, 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'].map(full);
+const BLE_NAMES = ['Paperang', 'PAPERANG', 'paperang', 'MiaoMiaoJi', 'miaomiaoji', 'MMJ', 'P2'];
+const fp = document.featurePolicy;
+const allowed = f => { try { return !fp || !fp.features().includes(f) || fp.allowsFeature(f); } catch (e) { return true; } };
+const hasSerial = 'serial' in navigator, hasBle = 'bluetooth' in navigator;
+const canSerial = hasSerial && allowed('serial'), canBle = hasBle && allowed('bluetooth');
+const blocked = (hasSerial || hasBle) && !canSerial && !canBle;
+let link = null, busy = false, battery = null, state = 'off', sheetDone = null;
+let rx = new Uint8Array(0);
+const waiters = new Set();
+const onRx = v => { rx = cat([rx, v]); if (rx.length > 16384) rx = rx.slice(-16384); waiters.forEach(f => f()); };
+
+function say(t) { $('#msg').textContent = t || ''; }
+function prog(f) { $('#progbar').style.width = Math.round(f * 100) + '%'; }
+function notice(kind) {
+  const n = $('#notice');
+  n.innerHTML = kind === 'frame'
+    ? '<strong>Le Bluetooth est bloqué dans cet affichage.</strong> Cette page est montrée dans un cadre (par exemple dans l’app Claude) qui n’autorise pas l’accès à l’imprimante. Ouvrez la page directement dans Chrome.'
+    : '<strong>Ce navigateur ne peut pas parler à l’imprimante.</strong> Ouvrez cette page dans Chrome sur Android, ou dans Chrome ou Edge sur ordinateur. La page doit être ouverte en https.';
+  n.hidden = false;
+}
+function setConn(s) {
+  state = s;
+  const b = $('#conn');
+  b.className = 'pill ' + s;
+  b.querySelector('span').textContent = s === 'on' ? 'Connectée' + (battery != null ? ' · ' + battery + ' %' : '')
+    : s === 'busy' ? 'Connexion…' : s === 'na' ? 'Non compatible' : 'Connecter';
+  b.disabled = s !== 'off';
+  $('#stage').classList.toggle('on', s === 'on');
+  ui();
+}
+async function send(b) {
+  if (!link) throw new Error('imprimante non connectée');
+  await link.write(b);
+}
+function query(cmd, ms = 1500, write = send) {
+  return new Promise(res => {
+    rx = new Uint8Array(0);
+    let t = 0;
+    const check = () => { const f = frames(rx).find(f => f.cmd === cmd + 1); if (f) fin(f.data); };
+    const fin = v => { clearTimeout(t); waiters.delete(check); res(v); };
+    t = setTimeout(() => fin(null), ms);
+    waiters.add(check);
+    Promise.resolve().then(() => write(pkt(cmd, Uint8Array.of(1)))).catch(() => fin(null));
+  });
+}
+
+/* Bluetooth série : imprimante appairée dans les réglages du téléphone */
+async function openSerial(p) {
+  await p.open({baudRate: 115200});
+  const writer = p.writable.getWriter();
+  let reader = null, closing = false;
+  const L = {kind: 'serial', port: p};
+  const loop = (async () => {
+    while (p.readable && !closing) {
+      let again = false;
+      reader = p.readable.getReader();
+      try {
+        for (;;) { const r = await reader.read(); if (r.done) break; if (r.value && r.value.length) onRx(r.value); }
+      } catch (e) { again = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'].includes(e.name); }
+      finally { try { reader.releaseLock(); } catch (e) {} reader = null; }
+      if (!again) break;
+    }
+    if (!closing && link === L) lost();
+  })();
+  L.write = b => writer.write(b);
+  L.close = async () => {
+    closing = true;
+    try { if (reader) await reader.cancel(); } catch (e) {}
+    try { await loop; } catch (e) {}
+    try { writer.releaseLock(); } catch (e) {}
+    try { await p.close(); } catch (e) {}
+  };
+  return L;
+}
+
+/* Bluetooth (BLE) : pas d’appairage, on cherche le canal qui répond au protocole Paperang */
+async function openBle(dev) {
+  say('Connexion à ' + (dev.name || 'l’imprimante') + '…');
+  const gatt = await dev.gatt.connect();
+  const cands = [], notes = new Set();
+  for (const id of BLE_SVC) {
+    let svc; try { svc = await gatt.getPrimaryService(id); } catch (e) { continue; }
+    let chars = []; try { chars = await svc.getCharacteristics(); } catch (e) { continue; }
+    chars.filter(c => c.properties.notify || c.properties.indicate).forEach(c => notes.add(c));
+    chars.filter(c => c.properties.writeWithoutResponse || c.properties.write).forEach(c => cands.push(c));
+  }
+  if (!cands.length) { try { gatt.disconnect(); } catch (e) {} throw new Error('cet appareil n’a pas de canal d’impression connu'); }
+  const rank = c => { const i = BLE_WRITE_PREF.indexOf(c.uuid); return i < 0 ? 99 : i; };
+  cands.sort((a, b) => rank(a) - rank(b));
+  const handler = e => { const v = e.target.value; onRx(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength))); };
+  for (const n of notes) { try { await n.startNotifications(); n.addEventListener('characteristicvaluechanged', handler); } catch (e) {} }
+  const writerFor = c => async b => {
+    for (let i = 0; i < b.length; i += 20) {
+      const part = b.slice(i, i + 20);
+      if (c.properties.writeWithoutResponse) await c.writeValueWithoutResponse(part); else await c.writeValueWithResponse(part);
+    }
+  };
+  say('Recherche du canal d’impression…');
+  let chosen = null, bat = null;
+  for (const c of cands.slice(0, 10)) {
+    const w = writerFor(c), d = await query(0x10, 1300, w);
+    if (d) { chosen = w; bat = d.length ? d[0] : null; break; }
+  }
+  const L = {kind: 'ble', dev, unsure: !chosen, battery: bat, write: chosen || writerFor(cands[0])};
+  L.close = async () => { L.closing = true; try { gatt.disconnect(); } catch (e) {} };
+  dev.addEventListener('gattserverdisconnected', () => { if (link === L && !L.closing) lost(); });
+  return L;
+}
+
+/* Choix de la méthode (fenêtre) */
+function connect() {
+  if (blocked) { notice('frame'); return Promise.resolve(false); }
+  if (!canSerial && !canBle) { notice('na'); return Promise.resolve(false); }
+  let last = null; try { last = localStorage.getItem('pp2-via'); } catch (e) {}
+  $('#via-ble').hidden = !canBle; $('#via-serial').hidden = !canSerial; $('#via-all').hidden = true;
+  if (last === 'serial') $('#via-serial').after($('#via-ble')); else $('#via-ble').after($('#via-serial'));
+  $('#sheet-msg').textContent = '';
+  $('#sheet').hidden = false;
+  $('#sheet').querySelector('button:not([hidden])').focus();
+  return new Promise(r => { sheetDone = r; });
+}
+function endSheet(v) { $('#sheet').hidden = true; const r = sheetDone; sheetDone = null; if (r) r(v); }
+async function go(kind, opener) {
+  let pending;
+  try { pending = opener(); } catch (e) { pending = Promise.reject(e); }
+  setConn('busy');
+  try {
+    const L = await pending;
+    link = L; battery = L.battery != null ? L.battery : null;
+    if (L.kind === 'serial') { const d = await query(0x10); battery = d && d.length ? d[0] : null; }
+    try { localStorage.setItem('pp2-via', kind); } catch (e) {}
+    setConn('on');
+    say(L.unsure ? 'Connectée, mais l’imprimante n’a pas répondu. Essayez « Page de test ».' : 'Imprimante connectée.');
+    endSheet(true);
+  } catch (e) {
+    setConn('off');
+    const m = $('#sheet-msg');
+    if (e.name === 'SecurityError') { endSheet(false); notice('frame'); return; }
+    if (e.name === 'NotFoundError' && kind === 'ble') { m.textContent = 'Imprimante absente de la liste ? Affichez tous les appareils, ou essayez « Bluetooth série ».'; $('#via-all').hidden = false; }
+    else if (e.name === 'NotFoundError') m.textContent = 'Aucune imprimante appairée n’a été trouvée. Essayez « Bluetooth », sans appairage.';
+    else m.textContent = 'Connexion impossible : ' + (e.message || e.name) + '. Vérifiez que l’imprimante est allumée et que l’app Paperang est fermée.';
+  }
+}
+function lost() {
+  const L = link; link = null; battery = null;
+  if (L) L.close().catch(() => {});
+  setConn('off'); say('Connexion perdue avec l’imprimante.');
+}
+async function disconnect() {
+  const L = link; if (!L) return;
+  link = null; battery = null;
+  try { await L.close(); } catch (e) {}
+  setConn('off'); say('Imprimante déconnectée.');
+}
+
+/* ---------- Image : sources → luminance 576 px → 1 bit ---------- */
+let fileSrc = [], textSrc = [], base = null, out = null, pdfDoc = null, pdfLib = null;
+const sources = () => S.tab === 'text' ? textSrc : fileSrc;
+
+function rasterize() {
+  const src = sources();
+  if (!src.length) { base = null; return; }
+  const GAP = src.length > 1 ? 28 : 0;
+  const parts = src.map(s => ({s, h: Math.max(1, Math.round((S.rotate ? s.w : s.h) * W / (S.rotate ? s.h : s.w)))}));
+  let H = parts.reduce((a, p) => a + p.h, 0) + GAP * (parts.length - 1), cut = false;
+  if (H > MAXH) { H = MAXH; cut = true; }
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  let y = 0;
+  for (const p of parts) {
+    if (y >= H) break;
+    x.save();
+    if (S.rotate) { x.translate(W, y); x.rotate(Math.PI / 2); x.drawImage(p.s.img, 0, 0, p.h, W); }
+    else x.drawImage(p.s.img, 0, y, W, p.h);
+    x.restore(); y += p.h + GAP;
+  }
+  const d = x.getImageData(0, 0, W, H).data, lum = new Uint8ClampedArray(W * H);
+  for (let i = 0, j = 0; j < lum.length; i += 4, j++) lum[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+  base = {lum, h: H, cut};
+}
+function process() {
+  if (!base) { out = null; draw(); return; }
+  const {lum, h} = base, n = W * h, g = new Float32Array(n), k = S.contrast / 100, br = +S.bright;
+  for (let i = 0; i < n; i++) g[i] = Math.max(0, Math.min(255, (lum[i] - 128) * k + 128 + br));
+  let m = new Uint8Array(n);
+  const dith = S.tab === 'file' && +S.dither;
+  if (dith) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, o = g[i], v = o < 128 ? 0 : 255, e = o - v;
+      if (!v) m[i] = 1;
+      if (x + 1 < W) g[i + 1] += e * 7 / 16;
+      if (y + 1 < h) { if (x > 0) g[i + W - 1] += e * 3 / 16; g[i + W] += e * 5 / 16; if (x + 1 < W) g[i + W + 1] += e / 16; }
+    }
+  } else {
+    const t = +S.thresh;
+    for (let i = 0; i < n; i++) if (g[i] < t) m[i] = 1;
+    for (let r = 0; r < +S.stroke; r++) {
+      const d = new Uint8Array(n);
+      for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        d[i] = m[i] | (x > 0 ? m[i - 1] : 0) | (x + 1 < W ? m[i + 1] : 0) | (y > 0 ? m[i - W] : 0) | (y + 1 < h ? m[i + W] : 0);
+      }
+      m = d;
+    }
+  }
+  const bits = new Uint8Array(LB * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) if (m[y * W + x]) bits[y * LB + (x >> 3)] |= 128 >> (x & 7);
+  out = {bits, h};
+  draw();
+}
+function draw() {
+  const cv = $('#pv'), paper = $('#paper');
+  paper.classList.toggle('empty', !out);
+  if (!out) { $('#len').textContent = ''; ui(); return; }
+  cv.width = W; cv.height = out.h;
+  const hex = paperBg(), pr = parseInt(hex.slice(1, 3), 16), pg = parseInt(hex.slice(3, 5), 16), pb = parseInt(hex.slice(5, 7), 16);
+  const x = cv.getContext('2d'), im = x.createImageData(W, out.h), d = im.data, b = out.bits;
+  for (let y = 0, i = 0; y < out.h; y++) for (let xx = 0; xx < W; xx++, i += 4) {
+    const on = b[y * LB + (xx >> 3)] & (128 >> (xx & 7));
+    d[i] = on ? 22 : pr; d[i + 1] = on ? 22 : pg; d[i + 2] = on ? 28 : pb; d[i + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+  const cm = (out.h / DPI * 2.54).toLocaleString('fr-FR', {maximumFractionDigits: 1});
+  $('#len').textContent = '≈ ' + cm + ' cm de papier' + (base.cut ? ' · coupé à ' + (MAXH / DPI * 2.54).toFixed(0) + ' cm (trop long)' : '');
+  ui();
+}
+let tProc = 0;
+const later = full => { clearTimeout(tProc); tProc = setTimeout(() => { if (full) rasterize(); process(); }, full ? 30 : 60); };
+
+/* ---------- Texte ---------- */
+function wrap(ctx, para, maxW) {
+  if (!isFinite(maxW)) return [para];
+  const lines = []; let line = '';
+  for (const word of para.split(' ')) {
+    const cand = line ? line + ' ' + word : word;
+    if (ctx.measureText(cand).width <= maxW) { line = cand; continue; }
+    if (line) lines.push(line);
+    let w = word;
+    while (w.length > 1 && ctx.measureText(w).width > maxW) {
+      let i = 1; while (i < w.length - 1 && ctx.measureText(w.slice(0, i + 1)).width <= maxW) i++;
+      lines.push(w.slice(0, i)); w = w.slice(i);
+    }
+    line = w;
+  }
+  lines.push(line);
+  return lines;
+}
+async function buildText() {
+  const t = $('#txt').value.replace(/\t/g, '    ');
+  if (!t.trim()) { textSrc = []; return; }
+  const M = 8, fam = '"DM Sans", system-ui, sans-serif', wt = S.bold ? 700 : 400;
+  const fontAt = sz => `${wt} ${sz}px ${fam}`;
+  try { await document.fonts.load(fontAt(S.size)); } catch (e) {}
+  const m = document.createElement('canvas').getContext('2d');
+  let size = +S.size; m.font = fontAt(size);
+  const paras = t.split('\n');
+  let lines = S.rotate ? paras : paras.flatMap(p => wrap(m, p, W - 2 * M));
+  if (S.rotate) { size = Math.max(8, Math.floor(size * W / (lines.length * size * 1.28 + 2 * M))); m.font = fontAt(size); }
+  const lh = Math.round(size * 1.28);
+  const cw = S.rotate ? Math.ceil(Math.max(...lines.map(l => m.measureText(l).width), 10)) + 2 * M : W;
+  const c = document.createElement('canvas'); c.width = Math.min(cw, 16000); c.height = lines.length * lh + 2 * M;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#000'; x.font = m.font; x.textBaseline = 'top';
+  x.textAlign = S.align === 'center' ? 'center' : S.align === 'right' ? 'right' : 'left';
+  const ax = S.align === 'center' ? c.width / 2 : S.align === 'right' ? c.width - M : M;
+  lines.forEach((l, i) => x.fillText(l, ax, M + i * lh + Math.round(size * 0.08)));
+  textSrc = [{img: c, w: c.width, h: c.height}];
+}
+let tText = 0;
+const textLater = () => { clearTimeout(tText); tText = setTimeout(async () => { await buildText(); if (S.tab === 'text') { rasterize(); process(); } }, 200); };
+
+/* ---------- Fichiers : images et PDF ---------- */
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('lecteur PDF introuvable (connexion internet ?)')); document.head.appendChild(s); });
+}
+async function getPdf() {
+  if (pdfLib) return pdfLib;
+  if (!window.pdfjsLib) await loadScript(PDFJS + 'pdf.min.js');
+  pdfLib = window.pdfjsLib; pdfLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  return pdfLib;
+}
+function pageList(str, n) {
+  const s = (str || '').replace(/\s/g, '');
+  if (!s) return Array.from({length: n}, (_, i) => i + 1);
+  const set = new Set();
+  for (const part of s.split(/[,;]/)) {
+    const m = part.match(/^(\d+)(?:-(\d+)?)?$/); if (!m) continue;
+    const a = +m[1], b = m[2] ? +m[2] : (part.includes('-') ? n : a);
+    for (let i = Math.max(1, a); i <= Math.min(n, b); i++) set.add(i);
+  }
+  return [...set].sort((a, b) => a - b);
+}
+async function renderPdf() {
+  if (!pdfDoc) return;
+  const n = pdfDoc.numPages, list = pageList($('#pages').value, n).slice(0, 40), srcs = [];
+  say('Préparation du PDF…');
+  for (const i of list) {
+    const pg = await pdfDoc.getPage(i), v1 = pg.getViewport({scale: 1});
+    const v = pg.getViewport({scale: W / Math.min(v1.width, v1.height)});
+    const c = document.createElement('canvas'); c.width = Math.ceil(v.width); c.height = Math.ceil(v.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({canvasContext: x, viewport: v}).promise;
+    srcs.push({img: c, w: c.width, h: c.height}); pg.cleanup();
+  }
+  fileSrc = srcs;
+  $('#fname').textContent = $('#fname').dataset.name + ' · ' + (list.length === n ? n + ' page' + (n > 1 ? 's' : '') : list.length + ' page' + (list.length > 1 ? 's' : '') + ' sur ' + n);
+  say('');
+}
+async function onFile(f) {
+  if (!f) return;
+  const fn = $('#fname');
+  fn.hidden = false; fn.dataset.name = f.name || 'Image collée'; fn.textContent = fn.dataset.name;
+  pdfDoc = null; $('#pdfopts').hidden = true;
+  try {
+    if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')) {
+      say('Ouverture du PDF…');
+      const lib = await getPdf();
+      pdfDoc = await lib.getDocument({data: new Uint8Array(await f.arrayBuffer())}).promise;
+      $('#pdfopts').hidden = false; $('#pages').value = '';
+      await renderPdf();
+    } else if ((f.type || '').startsWith('text/') || /\.txt$/i.test(f.name || '')) {
+      $('#txt').value = await f.text(); fn.hidden = true; setTab('text'); textLater(); return;
+    } else {
+      const bmp = await createImageBitmap(f);
+      fileSrc = [{img: bmp, w: bmp.width, h: bmp.height}];
+      say('');
+    }
+    if (S.tab !== 'file') setTab('file'); else later(true);
+  } catch (e) {
+    fileSrc = []; later(true);
+    say('Impossible d’ouvrir ce fichier : ' + (/decode|source image/i.test(e.message || '') ? 'format non pris en charge (essayez JPG, PNG ou PDF).' : (e.message || e.name)));
+  }
+}
+
+/* ---------- Impression ---------- */
+const bitmapPkts = (bits, rows, rpp = 14) => {
+  const per = Math.max(1, Math.min(rpp, Math.floor(1023 / LB))), total = Math.ceil(rows / per), list = [];
+  for (let k = 0; k < total; k++) list.push(pkt(0x00, bits.subarray(k * per * LB, Math.min(rows, (k + 1) * per) * LB), total - k - 1));
+  return list;
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* segs : [{pkts, rate}] ; rate = lignes par seconde (0 = au plus vite) */
+async function runJob(segs, done) {
+  if (busy) return;
+  if (!link && !(await connect())) return;
+  busy = true; ui(); $('#stage').classList.add('printing');
+  let lock = null;
+  try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  const total = segs.reduce((a, g) => a + g.pkts.length, 0);
+  let sent = 0;
+  const tick = () => { const f = sent / total; prog(f); say('Impression… ' + Math.round(f * 100) + ' %'); };
+  try {
+    for (const g of segs) {
+      if (!g.rate) {
+        const per = link.kind === 'ble' ? 1 : 6;
+        for (let i = 0; i < g.pkts.length; i += per) { await send(cat(g.pkts.slice(i, i + per))); sent += Math.min(per, g.pkts.length - i); tick(); }
+      } else {
+        let t = performance.now();
+        for (const pk of g.pkts) {
+          await send(pk); sent++; tick();
+          t += (pk.length - 10) / LB / g.rate * 1000;
+          const wait = t - performance.now();
+          if (wait > 1) await sleep(wait);
+        }
+      }
+    }
+    say(done);
+  } catch (e) {
+    say('Échec de l’envoi : ' + (e.message || e.name) + '. Rallumez l’imprimante puis reconnectez-la.');
+  } finally {
+    if (lock) lock.release().catch(() => {});
+    busy = false; ui();
+    setTimeout(() => { prog(0); $('#stage').classList.remove('printing'); }, 1200);
+  }
+}
+const setup = heat => ({pkts: [pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(heat)), pkt(0x1A, u16(50))]});
+function doPrint() {
+  if (busy || !out) return;
+  const sp = speedOf();
+  const segs = [setup(+S.heat), {pkts: bitmapPkts(out.bits, out.h, sp.rpp), rate: sp.rate}];
+  if (+S.feed > 0) segs.push({pkts: [pkt(0x1A, u16(+S.feed))]});
+  const hot = +S.heat > 100 ? ' (chauffe ' + S.heat + ' %). Laissez refroidir l’imprimante entre deux longues impressions.' : '.';
+  return runJob(segs, 'Impression envoyée' + hot);
+}
+function testBlock(label) {
+  const H = 150, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', {willReadFrequently: true}), fam = '"DM Sans", system-ui, sans-serif';
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#000';
+  if (typeof label === 'number') {
+    x.font = `700 70px ${fam}`; x.textBaseline = 'middle'; x.fillText(String(label), 10, 58);
+    x.font = `400 18px ${fam}`; x.textBaseline = 'top'; x.fillText('densité', 12, 108);
+    x.fillRect(160, 14, 406, 58);
+    x.font = `400 24px ${fam}`; x.fillText('Texte fin : Aa Éé 0123', 160, 84);
+    for (let i = 0; i < 6; i++) x.fillRect(160 + i * 26, 118, i + 1, 22);
+  } else {
+    x.font = `700 32px ${fam}`; x.textBaseline = 'top'; x.fillText(label, 10, 4);
+    x.fillRect(10, 46, 556, 50);
+    x.font = `400 24px ${fam}`; x.fillText('Texte fin : Aa Éé 0123', 10, 108);
+    for (let i = 0; i < 6; i++) x.fillRect(400 + i * 26, 108, i + 1, 30);
+  }
+  const dd = x.getImageData(0, 0, W, H).data, bits = new Uint8Array(LB * H);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (dd[(y * W + xx) * 4] < 128) bits[y * LB + (xx >> 3)] |= 128 >> (xx & 7);
+  return {bits, h: H};
+}
+function calibration() {
+  if (busy) return;
+  const sp = speedOf(), segs = [{pkts: [pkt(0x2C, Uint8Array.of(0)), pkt(0x1A, u16(50))]}];
+  for (const L of S.boost ? [70, 90, 100, 115, 130, 150] : [50, 60, 70, 80, 90, 100]) {
+    const b = testBlock(L);
+    segs.push({pkts: [pkt(0x19, u16(L))]}, {pkts: bitmapPkts(b.bits, b.h, sp.rpp), rate: sp.rate}, {pkts: [pkt(0x1A, u16(30))]});
+  }
+  segs.push({pkts: [pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(Math.max(+S.feed, 150)))]});
+  return runJob(segs, 'Bande envoyée. Choisissez le chiffre le plus noir sans bavure et réglez la Densité dessus.');
+}
+function speedTest() {
+  if (busy) return;
+  const segs = [setup(+S.heat)];
+  for (const k of Object.keys(SPEEDS)) {
+    const b = testBlock(SPEEDS[k].name);
+    segs.push({pkts: bitmapPkts(b.bits, b.h, SPEEDS[k].rpp), rate: SPEEDS[k].rate}, {pkts: [pkt(0x1A, u16(30))]});
+  }
+  segs.push({pkts: [pkt(0x1A, u16(Math.max(+S.feed, 150)))]});
+  return runJob(segs, 'Bande des vitesses envoyée. Gardez la vitesse qui donne le noir le plus franc.');
+}
+async function simple(bytes, label) {
+  if (busy) return;
+  if (!link && !(await connect())) return;
+  busy = true; ui();
+  try { await send(bytes); say(label); } catch (e) { say('Échec : ' + (e.message || e.name)); }
+  finally { busy = false; ui(); }
+}
+
+/* ---------- Interface ---------- */
+function ui() {
+  const ok = canSerial || canBle;
+  const p = $('#print');
+  p.disabled = !out || busy || !ok || state === 'busy';
+  p.textContent = busy ? 'Impression…' : link ? 'Imprimer' : 'Connecter et imprimer';
+  for (const id of ['#feedbtn', '#testbtn']) $(id).disabled = busy || !ok || state === 'busy';
+  $('#discbtn').disabled = !link || busy;
+  $('#thrrow').hidden = S.tab === 'file' && !!+S.dither;
+  $('#strokerow').hidden = S.tab === 'file' && !!+S.dither;
+  $('#tints').hidden = S.paper !== 'couleur';
+  $('#boostwarn').hidden = !S.boost;
+  const sp = speedOf();
+  $('#speedinfo').textContent = !sp.rate ? 'Vitesse d’origine de l’imprimante.'
+    : (out ? '≈ ' + Math.max(1, Math.round(out.h / sp.rate)) + ' s pour cette impression. ' : '') + 'L’image est envoyée ligne par ligne, au ralenti.';
+  for (const id of ['#speedtest']) $(id).disabled = busy || !ok || state === 'busy';
+  $('[data-o="heat"]').classList.toggle('hot', +S.heat > 100);
+  const bg = paperBg(); $('#paper').style.background = bg; $('.paperwrap').style.setProperty('--paper', bg);
+  for (const id of ['#calib']) $(id).disabled = busy || !ok || state === 'busy';
+  $('#rendu').hidden = S.tab === 'text';
+  document.querySelectorAll('[data-set]').forEach(b => { const [k, v] = b.dataset.set.split(':'); b.setAttribute('aria-pressed', String(S[k]) === v); });
+  document.querySelectorAll('[data-o]').forEach(o => {
+    const k = o.dataset.o, v = S[k];
+    o.textContent = k === 'contrast' || k === 'heat' ? v + ' %' : k === 'bright' ? (v > 0 ? '+' : '') + v : v;
+  });
+}
+function syncInputs() {
+  $('#heat').max = heatMax();
+  if (+S.heat > heatMax()) S.heat = heatMax();
+  document.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k]; });
+  ui();
+}
+function setTab(t) {
+  S.tab = t; save();
+  $('#pane-file').hidden = t !== 'file'; $('#pane-text').hidden = t !== 'text';
+  ui(); later(true);
+}
+document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
+  const k = el.dataset.k;
+  S[k] = el.type === 'checkbox' ? el.checked : +el.value;
+  if (k === 'heat') remember();
+  if (k === 'boost') { if (!S.boost && +S.heat > 100) { S.heat = 100; remember(); } save(); syncInputs(); say(S.boost ? 'Chauffe renforcée activée : la Densité peut monter jusqu’à 150 %.' : 'Chauffe limitée à 100 %.'); return; }
+  save(); ui();
+  if (k === 'rotate') { if (S.tab === 'text') textLater(); else later(true); }
+  else if (k === 'size' || k === 'bold') textLater();
+  else later(false);
+}));
+document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => {
+  const [k, v] = b.dataset.set.split(':');
+  if (k === 'tab') return setTab(v);
+  if (k === 'paper') { applyPaper(v); save(); syncInputs(); later(false); return; }
+  S[k] = k === 'dither' || k === 'stroke' ? +v : v;
+  if (k === 'stroke' || k === 'speed') remember();
+  save(); ui();
+  if (k === 'speed' || k === 'tint') { if (k === 'tint') draw(); return; }
+  if (k === 'align') textLater(); else later(false);
+}));
+$('#reset').addEventListener('click', () => { const tab = S.tab; S = {...DEF, tab, custom: {}}; save(); syncInputs(); textLater(); later(true); });
+$('#maxblack').addEventListener('click', () => {
+  S.heat = heatMax(); S.stroke = Math.max(+S.stroke, 1); S.thresh = Math.max(+S.thresh, 170); remember();
+  save(); syncInputs(); later(false);
+  say('Réglé pour un noir maximal sur ce papier.');
+});
+$('#calib').addEventListener('click', calibration);
+$('#speedtest').addEventListener('click', speedTest);
+$('#txt').addEventListener('input', textLater);
+$('#file').addEventListener('change', e => { onFile(e.target.files[0]); e.target.value = ''; });
+let tPages = 0;
+$('#pages').addEventListener('input', () => { clearTimeout(tPages); tPages = setTimeout(async () => { try { await renderPdf(); later(true); } catch (e) { say('Erreur PDF : ' + e.message); } }, 500); });
+$('#conn').addEventListener('click', connect);
+$('#print').addEventListener('click', doPrint);
+$('#feedbtn').addEventListener('click', () => simple(pkt(0x1A, u16(200)), 'Papier avancé.'));
+$('#testbtn').addEventListener('click', () => simple(pkt(0x1B), 'Page de test demandée.'));
+$('#discbtn').addEventListener('click', disconnect);
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) onFile(f); });
+document.addEventListener('paste', e => {
+  if (e.target === $('#txt') || e.target === $('#pages')) return;
+  const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); onFile(it.getAsFile()); }
+});
+try { $('#txt').value = localStorage.getItem('pp2-txt') || ''; } catch (e) {}
+$('#txt').addEventListener('input', () => { try { localStorage.setItem('pp2-txt', $('#txt').value); } catch (e) {} });
+
+syncInputs();
+$('#pane-file').hidden = S.tab !== 'file'; $('#pane-text').hidden = S.tab !== 'text';
+if (blocked) { notice('frame'); setConn('na'); }
+else if (!canSerial && !canBle) { notice('na'); setConn('na'); }
+else {
+  setConn('off');
+  if (canSerial) navigator.serial.getPorts().then(ps => {
+    if (ps.length !== 1 || link) return;
+    setConn('busy');
+    openSerial(ps[0]).then(async L => { link = L; const d = await query(0x10); battery = d && d.length ? d[0] : null; setConn('on'); say('Imprimante reconnectée.'); })
+      .catch(() => setConn('off'));
+  }).catch(() => {});
+}
+$('#via-ble').addEventListener('click', () => go('ble', () => navigator.bluetooth.requestDevice({filters: BLE_NAMES.map(namePrefix => ({namePrefix})), optionalServices: BLE_SVC}).then(openBle)));
+$('#via-all').addEventListener('click', () => go('ble', () => navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: BLE_SVC}).then(openBle)));
+$('#via-serial').addEventListener('click', () => go('serial', () => navigator.serial.requestPort(SERIAL_OPTS).then(openSerial)));
+$('#sheet-x').addEventListener('click', () => endSheet(false));
+$('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) endSheet(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) endSheet(false); });
+if ($('#txt').value.trim()) textLater();
+
+/* ---------- App installée : hors ligne + menu « Partager » d'Android ---------- */
+if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function receiveShare() {
+  if (location.hash !== '#partage' || !('caches' in window)) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const c = await caches.open('pp2-share');
+    const rf = await c.match('shared-file'), rt = await c.match('shared-text');
+    if (rf) {
+      const blob = await rf.blob();
+      await onFile(new File([blob], decodeURIComponent(rf.headers.get('x-name') || 'partage'), {type: blob.type}));
+    } else if (rt) {
+      $('#txt').value = await rt.text(); setTab('text'); textLater();
+    }
+    await c.delete('shared-file'); await c.delete('shared-text');
+    if (rf || rt) say(link ? 'Prêt à imprimer.' : 'Reçu. Touchez « Connecter et imprimer ».');
+  } catch (e) {}
+}
+receiveShare();
+window.addEventListener('hashchange', receiveShare);
+}
+</script>
+</body>
+</html>
