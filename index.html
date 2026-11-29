@@ -92,6 +92,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .paper.empty canvas{display:none}
 .paper.empty .ph{display:block}
 .len{margin:18px 0 0;color:var(--mute);font-size:14px;text-align:center;min-height:1.5em}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:0 15px;border-radius:999px;border:1px solid var(--line);background:var(--deep);color:var(--mute);font-weight:500}
+.chips button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tints{display:flex;gap:12px;margin-top:12px}
+.tints button{width:44px;height:44px;border-radius:50%;background:var(--t);border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.tints button[aria-pressed=true]{box-shadow:0 0 0 3px var(--gold)}
+.lbl{margin:10px 0 8px;font-size:15px}
 .sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 @media(min-width:600px){.sheet{align-items:center}}
 .sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000}
@@ -163,9 +170,42 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <p class="len" id="len"></p>
   </section>
 
+  <section class="card" aria-labelledby="paper-t">
+    <h2 id="paper-t">Papier et noirceur</h2>
+    <div class="chips" role="group" aria-label="Type de papier">
+      <button type="button" data-set="paper:standard">Standard</button>
+      <button type="button" data-set="paper:longue">Longue durée</button>
+      <button type="button" data-set="paper:sticker">Autocollant</button>
+      <button type="button" data-set="paper:couleur">Couleur</button>
+      <button type="button" data-set="paper:transparent">Transparent</button>
+    </div>
+    <div class="tints" id="tints" role="group" aria-label="Couleur du papier">
+      <button type="button" data-set="tint:jaune" style="--t:#f6e38c" aria-label="Jaune"></button>
+      <button type="button" data-set="tint:rose" style="--t:#f5c6d5" aria-label="Rose"></button>
+      <button type="button" data-set="tint:bleu" style="--t:#bcdaf1" aria-label="Bleu"></button>
+      <button type="button" data-set="tint:vert" style="--t:#cbe8bf" aria-label="Vert"></button>
+    </div>
+    <div class="gap"></div>
+    <div class="row"><label for="heat">Densité (chauffe)</label><input type="range" id="heat" data-k="heat" min="20" max="100" step="5"><output data-o="heat"></output></div>
+    <div id="strokerow">
+      <p class="lbl">Épaisseur du trait</p>
+      <div class="seg" role="group" aria-label="Épaisseur du trait">
+        <button type="button" data-set="stroke:0">Normale</button>
+        <button type="button" data-set="stroke:1">Épaisse</button>
+        <button type="button" data-set="stroke:2">Maxi</button>
+      </div>
+    </div>
+    <div class="gap"></div>
+    <div class="tools">
+      <button class="ghost" type="button" id="maxblack">Noir maximal</button>
+      <button class="ghost" type="button" id="calib">Imprimer la bande de calibrage</button>
+    </div>
+    <p class="hint">Chaque papier garde ses propres réglages. Pour un résultat parfait : imprimez la bande de calibrage, repérez le chiffre le plus noir sans bavure, puis mettez la Densité sur ce chiffre.</p>
+  </section>
+
   <section class="card">
     <details open>
-      <summary>Réglages d’impression</summary>
+      <summary>Réglages de l’image</summary>
       <div class="seg" role="group" aria-label="Rendu" id="rendu">
         <button type="button" data-set="dither:1">Photo (tramé)</button>
         <button type="button" data-set="dither:0">Texte net</button>
@@ -174,7 +214,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="row"><label for="bright">Luminosité</label><input type="range" id="bright" data-k="bright" min="-100" max="100" step="5"><output data-o="bright"></output></div>
       <div class="row"><label for="contrast">Contraste</label><input type="range" id="contrast" data-k="contrast" min="40" max="220" step="5"><output data-o="contrast"></output></div>
       <div class="row" id="thrrow"><label for="thresh">Seuil du noir</label><input type="range" id="thresh" data-k="thresh" min="40" max="230" step="2"><output data-o="thresh"></output></div>
-      <div class="row"><label for="heat">Densité</label><input type="range" id="heat" data-k="heat" min="20" max="100" step="5"><output data-o="heat"></output></div>
       <div class="row"><label for="feed">Papier en fin</label><input type="range" id="feed" data-k="feed" min="0" max="600" step="50"><output data-o="feed"></output></div>
       <label class="sw"><span>Tourner de 90°<small>Pour les photos en paysage et les bannières de texte</small></span><input type="checkbox" data-k="rotate"></label>
       <button class="ghost" type="button" id="reset">Réglages par défaut</button>
@@ -197,7 +236,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </ol>
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
       <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
-      <p class="ver">Version 2 · Bluetooth et Bluetooth série</p>
+      <p class="ver">Version 3 · Papier et noirceur</p>
     </details>
   </section>
 </main>
@@ -226,9 +265,25 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const $ = s => document.querySelector(s);
 const W = 576, LB = 72, MAXH = 16000, DPI = 300;
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-const DEF = {tab:'file', dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
-let S = {...DEF};
+const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, custom:{}, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
+let S = {...DEF, custom: {}};
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
+if (!S.custom || typeof S.custom !== 'object') S.custom = {};
+const PAPERS = {
+  standard: {heat: 75, stroke: 0, bg: '#fbfbf7'},
+  longue: {heat: 90, stroke: 0, bg: '#fbfbf7'},
+  sticker: {heat: 95, stroke: 1, bg: '#ffffff'},
+  couleur: {heat: 85, stroke: 0, bg: null},
+  transparent: {heat: 100, stroke: 1, bg: '#e3eaee'}
+};
+const TINTS = {jaune: '#f6e38c', rose: '#f5c6d5', bleu: '#bcdaf1', vert: '#cbe8bf'};
+const paperBg = () => (PAPERS[S.paper] || PAPERS.standard).bg || TINTS[S.tint] || TINTS.jaune;
+function applyPaper(p) {
+  S.paper = PAPERS[p] ? p : 'standard';
+  const c = S.custom[S.paper] || PAPERS[S.paper];
+  S.heat = c.heat; S.stroke = c.stroke;
+}
+const remember = () => { S.custom[S.paper] = {heat: +S.heat, stroke: +S.stroke}; };
 const save = () => { try { localStorage.setItem('pp2-set', JSON.stringify(S)); } catch (e) {} };
 
 /* ---------- Protocole Paperang (trame 0x02 … 0x03, CRC32 graine 0x35769521) ---------- */
@@ -446,18 +501,29 @@ function process() {
   if (!base) { out = null; draw(); return; }
   const {lum, h} = base, n = W * h, g = new Float32Array(n), k = S.contrast / 100, br = +S.bright;
   for (let i = 0; i < n; i++) g[i] = Math.max(0, Math.min(255, (lum[i] - 128) * k + 128 + br));
-  const bits = new Uint8Array(LB * h);
-  if (S.tab === 'file' && +S.dither) {
+  let m = new Uint8Array(n);
+  const dith = S.tab === 'file' && +S.dither;
+  if (dith) {
     for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, o = g[i], v = o < 128 ? 0 : 255, e = o - v;
-      if (!v) bits[y * LB + (x >> 3)] |= 128 >> (x & 7);
+      if (!v) m[i] = 1;
       if (x + 1 < W) g[i + 1] += e * 7 / 16;
       if (y + 1 < h) { if (x > 0) g[i + W - 1] += e * 3 / 16; g[i + W] += e * 5 / 16; if (x + 1 < W) g[i + W + 1] += e / 16; }
     }
   } else {
     const t = +S.thresh;
-    for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) if (g[y * W + x] < t) bits[y * LB + (x >> 3)] |= 128 >> (x & 7);
+    for (let i = 0; i < n; i++) if (g[i] < t) m[i] = 1;
+    for (let r = 0; r < +S.stroke; r++) {
+      const d = new Uint8Array(n);
+      for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        d[i] = m[i] | (x > 0 ? m[i - 1] : 0) | (x + 1 < W ? m[i + 1] : 0) | (y > 0 ? m[i - W] : 0) | (y + 1 < h ? m[i + W] : 0);
+      }
+      m = d;
+    }
   }
+  const bits = new Uint8Array(LB * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) if (m[y * W + x]) bits[y * LB + (x >> 3)] |= 128 >> (x & 7);
   out = {bits, h};
   draw();
 }
@@ -466,10 +532,11 @@ function draw() {
   paper.classList.toggle('empty', !out);
   if (!out) { $('#len').textContent = ''; ui(); return; }
   cv.width = W; cv.height = out.h;
+  const hex = paperBg(), pr = parseInt(hex.slice(1, 3), 16), pg = parseInt(hex.slice(3, 5), 16), pb = parseInt(hex.slice(5, 7), 16);
   const x = cv.getContext('2d'), im = x.createImageData(W, out.h), d = im.data, b = out.bits;
   for (let y = 0, i = 0; y < out.h; y++) for (let xx = 0; xx < W; xx++, i += 4) {
     const on = b[y * LB + (xx >> 3)] & (128 >> (xx & 7));
-    d[i] = on ? 30 : 251; d[i + 1] = on ? 30 : 251; d[i + 2] = on ? 38 : 247; d[i + 3] = 255;
+    d[i] = on ? 22 : pr; d[i + 1] = on ? 22 : pg; d[i + 2] = on ? 28 : pb; d[i + 3] = 255;
   }
   x.putImageData(im, 0, 0);
   const cm = (out.h / DPI * 2.54).toLocaleString('fr-FR', {maximumFractionDigits: 1});
@@ -586,26 +653,57 @@ async function onFile(f) {
 }
 
 /* ---------- Impression ---------- */
-async function doPrint() {
-  if (busy || !out) return;
+const bitmapPkts = (bits, rows) => {
+  const per = Math.floor(1023 / LB), total = Math.ceil(rows / per), list = [];
+  for (let k = 0; k < total; k++) list.push(pkt(0x00, bits.subarray(k * per * LB, Math.min(rows, (k + 1) * per) * LB), total - k - 1));
+  return list;
+};
+async function runJob(list, done) {
+  if (busy) return;
   if (!link && !(await connect())) return;
   busy = true; ui(); $('#stage').classList.add('printing');
   try {
-    await send(cat([pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(50))]));
-    const per = Math.floor(1023 / LB), rows = out.h, total = Math.ceil(rows / per);
-    let batch = [];
-    for (let k = 0; k < total; k++) {
-      batch.push(pkt(0x00, out.bits.subarray(k * per * LB, Math.min(rows, (k + 1) * per) * LB), total - k - 1));
-      if (batch.length === (link.kind === 'ble' ? 1 : 6) || k === total - 1) { await send(cat(batch)); batch = []; prog((k + 1) / total); say('Envoi… ' + Math.round((k + 1) / total * 100) + ' %'); }
+    const per = link.kind === 'ble' ? 1 : 6;
+    for (let i = 0; i < list.length; i += per) {
+      await send(cat(list.slice(i, i + per)));
+      const f = Math.min(1, (i + per) / list.length); prog(f); say('Envoi… ' + Math.round(f * 100) + ' %');
     }
-    if (+S.feed > 0) await send(pkt(0x1A, u16(+S.feed)));
-    say('Impression envoyée.');
+    say(done);
   } catch (e) {
     say('Échec de l’envoi : ' + (e.message || e.name) + '. Rallumez l’imprimante puis reconnectez-la.');
   } finally {
     busy = false; ui();
     setTimeout(() => { prog(0); $('#stage').classList.remove('printing'); }, 1200);
   }
+}
+function doPrint() {
+  if (busy || !out) return;
+  const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(50)), ...bitmapPkts(out.bits, out.h)];
+  if (+S.feed > 0) list.push(pkt(0x1A, u16(+S.feed)));
+  return runJob(list, 'Impression envoyée.');
+}
+function calibBlock(level) {
+  const H = 150, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', {willReadFrequently: true}), fam = '"DM Sans", system-ui, sans-serif';
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#000';
+  x.font = `700 70px ${fam}`; x.textBaseline = 'middle'; x.fillText(String(level), 10, 58);
+  x.fillRect(160, 14, 406, 58);
+  x.font = `400 24px ${fam}`; x.textBaseline = 'top'; x.fillText('Texte fin : Aa Éé 0123', 160, 84);
+  for (let i = 0; i < 6; i++) x.fillRect(160 + i * 26, 118, i + 1, 22);
+  x.font = `400 18px ${fam}`; x.fillText('densité', 12, 108);
+  const dd = x.getImageData(0, 0, W, H).data, bits = new Uint8Array(LB * H);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (dd[(y * W + xx) * 4] < 128) bits[y * LB + (xx >> 3)] |= 128 >> (xx & 7);
+  return {bits, h: H};
+}
+function calibration() {
+  if (busy) return;
+  const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x1A, u16(50))];
+  for (const L of [50, 60, 70, 80, 90, 100]) {
+    const b = calibBlock(L);
+    list.push(pkt(0x19, u16(L)), ...bitmapPkts(b.bits, b.h), pkt(0x1A, u16(30)));
+  }
+  list.push(pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(Math.max(+S.feed, 150))));
+  return runJob(list, 'Bande envoyée. Choisissez le chiffre le plus noir sans bavure et réglez la Densité dessus.');
 }
 async function simple(bytes, label) {
   if (busy) return;
@@ -624,6 +722,10 @@ function ui() {
   for (const id of ['#feedbtn', '#testbtn']) $(id).disabled = busy || !ok || state === 'busy';
   $('#discbtn').disabled = !link || busy;
   $('#thrrow').hidden = S.tab === 'file' && !!+S.dither;
+  $('#strokerow').hidden = S.tab === 'file' && !!+S.dither;
+  $('#tints').hidden = S.paper !== 'couleur';
+  const bg = paperBg(); $('#paper').style.background = bg; $('.paperwrap').style.setProperty('--paper', bg);
+  for (const id of ['#calib']) $(id).disabled = busy || !ok || state === 'busy';
   $('#rendu').hidden = S.tab === 'text';
   document.querySelectorAll('[data-set]').forEach(b => { const [k, v] = b.dataset.set.split(':'); b.setAttribute('aria-pressed', String(S[k]) === v); });
   document.querySelectorAll('[data-o]').forEach(o => {
@@ -642,7 +744,9 @@ function setTab(t) {
 }
 document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
   const k = el.dataset.k;
-  S[k] = el.type === 'checkbox' ? el.checked : +el.value; save(); ui();
+  S[k] = el.type === 'checkbox' ? el.checked : +el.value;
+  if (k === 'heat') remember();
+  save(); ui();
   if (k === 'rotate') { if (S.tab === 'text') textLater(); else later(true); }
   else if (k === 'size' || k === 'bold') textLater();
   else later(false);
@@ -650,10 +754,19 @@ document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input',
 document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => {
   const [k, v] = b.dataset.set.split(':');
   if (k === 'tab') return setTab(v);
-  S[k] = k === 'dither' ? +v : v; save(); ui();
+  if (k === 'paper') { applyPaper(v); save(); syncInputs(); later(false); return; }
+  S[k] = k === 'dither' || k === 'stroke' ? +v : v;
+  if (k === 'stroke') remember();
+  save(); ui();
   if (k === 'align') textLater(); else later(false);
 }));
-$('#reset').addEventListener('click', () => { const tab = S.tab; S = {...DEF, tab}; save(); syncInputs(); textLater(); later(true); });
+$('#reset').addEventListener('click', () => { const tab = S.tab; S = {...DEF, tab, custom: {}}; save(); syncInputs(); textLater(); later(true); });
+$('#maxblack').addEventListener('click', () => {
+  S.heat = 100; S.stroke = Math.max(+S.stroke, 1); S.thresh = Math.max(+S.thresh, 170); remember();
+  save(); syncInputs(); later(false);
+  say('Réglé pour un noir maximal sur ce papier.');
+});
+$('#calib').addEventListener('click', calibration);
 $('#txt').addEventListener('input', textLater);
 $('#file').addEventListener('change', e => { onFile(e.target.files[0]); e.target.value = ''; });
 let tPages = 0;
