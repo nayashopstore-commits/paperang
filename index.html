@@ -199,10 +199,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <button type="button" data-set="stroke:2">Maxi</button>
       </div>
     </div>
+    <p class="lbl">Vitesse d’impression</p>
+    <div class="chips" role="group" aria-label="Vitesse d’impression">
+      <button type="button" data-set="speed:rapide">Normale</button>
+      <button type="button" data-set="speed:lente">Lente</button>
+      <button type="button" data-set="speed:tres">Très lente</button>
+      <button type="button" data-set="speed:extreme">Extrême</button>
+    </div>
+    <p class="hint" id="speedinfo"></p>
     <div class="gap"></div>
     <div class="tools">
       <button class="ghost" type="button" id="maxblack">Noir maximal</button>
       <button class="ghost" type="button" id="calib">Imprimer la bande de calibrage</button>
+      <button class="ghost" type="button" id="speedtest">Tester les vitesses</button>
     </div>
     <p class="hint">Chaque papier garde ses propres réglages. Pour un résultat parfait : imprimez la bande de calibrage, repérez le chiffre le plus noir sans bavure, puis mettez la Densité sur ce chiffre.</p>
   </section>
@@ -240,7 +249,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </ol>
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
       <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
-      <p class="ver">Version 4 · Chauffe jusqu’à 150 %</p>
+      <p class="ver">Version 5 · Vitesse d’impression</p>
     </details>
   </section>
 </main>
@@ -269,26 +278,30 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const $ = s => document.querySelector(s);
 const W = 576, LB = 72, MAXH = 16000, DPI = 300;
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
+const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, speed:'rapide', custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
 let S = {...DEF, custom: {}};
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
 if (!S.custom || typeof S.custom !== 'object') S.custom = {};
 const PAPERS = {
-  standard: {heat: 75, stroke: 0, bg: '#fbfbf7'},
-  longue: {heat: 90, stroke: 0, bg: '#fbfbf7'},
-  sticker: {heat: 95, stroke: 1, bg: '#ffffff'},
-  couleur: {heat: 85, stroke: 0, bg: null},
-  transparent: {heat: 100, stroke: 1, bg: '#e3eaee'}
+  standard: {heat: 75, stroke: 0, speed: 'rapide', bg: '#fbfbf7'},
+  longue: {heat: 90, stroke: 0, speed: 'rapide', bg: '#fbfbf7'},
+  sticker: {heat: 95, stroke: 1, speed: 'tres', bg: '#ffffff'},
+  couleur: {heat: 85, stroke: 0, speed: 'rapide', bg: null},
+  transparent: {heat: 100, stroke: 1, speed: 'tres', bg: '#e3eaee'}
 };
+/* La P2 n'a pas de commande de vitesse : en mode lent, l'app envoie l'image ligne par ligne, au rythme choisi. */
+const SPEEDS = {rapide: {rate: 0, rpp: 14, name: 'Normale'}, lente: {rate: 140, rpp: 2, name: 'Lente'}, tres: {rate: 70, rpp: 1, name: 'Très lente'}, extreme: {rate: 25, rpp: 1, name: 'Extrême'}};
+const speedOf = () => SPEEDS[S.speed] || SPEEDS.rapide;
 const TINTS = {jaune: '#f6e38c', rose: '#f5c6d5', bleu: '#bcdaf1', vert: '#cbe8bf'};
 const paperBg = () => (PAPERS[S.paper] || PAPERS.standard).bg || TINTS[S.tint] || TINTS.jaune;
 function applyPaper(p) {
   S.paper = PAPERS[p] ? p : 'standard';
   const c = S.custom[S.paper] || PAPERS[S.paper];
   S.heat = Math.min(c.heat, heatMax()); S.stroke = c.stroke;
+  S.speed = SPEEDS[c.speed] ? c.speed : PAPERS[S.paper].speed;
 }
 const heatMax = () => S.boost ? 150 : 100;
-const remember = () => { S.custom[S.paper] = {heat: +S.heat, stroke: +S.stroke}; };
+const remember = () => { S.custom[S.paper] = {heat: +S.heat, stroke: +S.stroke, speed: S.speed}; };
 const save = () => { try { localStorage.setItem('pp2-set', JSON.stringify(S)); } catch (e) {} };
 
 /* ---------- Protocole Paperang (trame 0x02 … 0x03, CRC32 graine 0x35769521) ---------- */
@@ -658,57 +671,94 @@ async function onFile(f) {
 }
 
 /* ---------- Impression ---------- */
-const bitmapPkts = (bits, rows) => {
-  const per = Math.floor(1023 / LB), total = Math.ceil(rows / per), list = [];
+const bitmapPkts = (bits, rows, rpp = 14) => {
+  const per = Math.max(1, Math.min(rpp, Math.floor(1023 / LB))), total = Math.ceil(rows / per), list = [];
   for (let k = 0; k < total; k++) list.push(pkt(0x00, bits.subarray(k * per * LB, Math.min(rows, (k + 1) * per) * LB), total - k - 1));
   return list;
 };
-async function runJob(list, done) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* segs : [{pkts, rate}] ; rate = lignes par seconde (0 = au plus vite) */
+async function runJob(segs, done) {
   if (busy) return;
   if (!link && !(await connect())) return;
   busy = true; ui(); $('#stage').classList.add('printing');
+  let lock = null;
+  try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  const total = segs.reduce((a, g) => a + g.pkts.length, 0);
+  let sent = 0;
+  const tick = () => { const f = sent / total; prog(f); say('Impression… ' + Math.round(f * 100) + ' %'); };
   try {
-    const per = link.kind === 'ble' ? 1 : 6;
-    for (let i = 0; i < list.length; i += per) {
-      await send(cat(list.slice(i, i + per)));
-      const f = Math.min(1, (i + per) / list.length); prog(f); say('Envoi… ' + Math.round(f * 100) + ' %');
+    for (const g of segs) {
+      if (!g.rate) {
+        const per = link.kind === 'ble' ? 1 : 6;
+        for (let i = 0; i < g.pkts.length; i += per) { await send(cat(g.pkts.slice(i, i + per))); sent += Math.min(per, g.pkts.length - i); tick(); }
+      } else {
+        let t = performance.now();
+        for (const pk of g.pkts) {
+          await send(pk); sent++; tick();
+          t += (pk.length - 10) / LB / g.rate * 1000;
+          const wait = t - performance.now();
+          if (wait > 1) await sleep(wait);
+        }
+      }
     }
     say(done);
   } catch (e) {
     say('Échec de l’envoi : ' + (e.message || e.name) + '. Rallumez l’imprimante puis reconnectez-la.');
   } finally {
+    if (lock) lock.release().catch(() => {});
     busy = false; ui();
     setTimeout(() => { prog(0); $('#stage').classList.remove('printing'); }, 1200);
   }
 }
+const setup = heat => ({pkts: [pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(heat)), pkt(0x1A, u16(50))]});
 function doPrint() {
   if (busy || !out) return;
-  const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(50)), ...bitmapPkts(out.bits, out.h)];
-  if (+S.feed > 0) list.push(pkt(0x1A, u16(+S.feed)));
-  return runJob(list, +S.heat > 100 ? 'Impression envoyée (chauffe ' + S.heat + ' %). Laissez refroidir l’imprimante entre deux longues impressions.' : 'Impression envoyée.');
+  const sp = speedOf();
+  const segs = [setup(+S.heat), {pkts: bitmapPkts(out.bits, out.h, sp.rpp), rate: sp.rate}];
+  if (+S.feed > 0) segs.push({pkts: [pkt(0x1A, u16(+S.feed))]});
+  const hot = +S.heat > 100 ? ' (chauffe ' + S.heat + ' %). Laissez refroidir l’imprimante entre deux longues impressions.' : '.';
+  return runJob(segs, 'Impression envoyée' + hot);
 }
-function calibBlock(level) {
+function testBlock(label) {
   const H = 150, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d', {willReadFrequently: true}), fam = '"DM Sans", system-ui, sans-serif';
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#000';
-  x.font = `700 70px ${fam}`; x.textBaseline = 'middle'; x.fillText(String(level), 10, 58);
-  x.fillRect(160, 14, 406, 58);
-  x.font = `400 24px ${fam}`; x.textBaseline = 'top'; x.fillText('Texte fin : Aa Éé 0123', 160, 84);
-  for (let i = 0; i < 6; i++) x.fillRect(160 + i * 26, 118, i + 1, 22);
-  x.font = `400 18px ${fam}`; x.fillText('densité', 12, 108);
+  if (typeof label === 'number') {
+    x.font = `700 70px ${fam}`; x.textBaseline = 'middle'; x.fillText(String(label), 10, 58);
+    x.font = `400 18px ${fam}`; x.textBaseline = 'top'; x.fillText('densité', 12, 108);
+    x.fillRect(160, 14, 406, 58);
+    x.font = `400 24px ${fam}`; x.fillText('Texte fin : Aa Éé 0123', 160, 84);
+    for (let i = 0; i < 6; i++) x.fillRect(160 + i * 26, 118, i + 1, 22);
+  } else {
+    x.font = `700 32px ${fam}`; x.textBaseline = 'top'; x.fillText(label, 10, 4);
+    x.fillRect(10, 46, 556, 50);
+    x.font = `400 24px ${fam}`; x.fillText('Texte fin : Aa Éé 0123', 10, 108);
+    for (let i = 0; i < 6; i++) x.fillRect(400 + i * 26, 108, i + 1, 30);
+  }
   const dd = x.getImageData(0, 0, W, H).data, bits = new Uint8Array(LB * H);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (dd[(y * W + xx) * 4] < 128) bits[y * LB + (xx >> 3)] |= 128 >> (xx & 7);
   return {bits, h: H};
 }
 function calibration() {
   if (busy) return;
-  const list = [pkt(0x2C, Uint8Array.of(0)), pkt(0x1A, u16(50))];
+  const sp = speedOf(), segs = [{pkts: [pkt(0x2C, Uint8Array.of(0)), pkt(0x1A, u16(50))]}];
   for (const L of S.boost ? [70, 90, 100, 115, 130, 150] : [50, 60, 70, 80, 90, 100]) {
-    const b = calibBlock(L);
-    list.push(pkt(0x19, u16(L)), ...bitmapPkts(b.bits, b.h), pkt(0x1A, u16(30)));
+    const b = testBlock(L);
+    segs.push({pkts: [pkt(0x19, u16(L))]}, {pkts: bitmapPkts(b.bits, b.h, sp.rpp), rate: sp.rate}, {pkts: [pkt(0x1A, u16(30))]});
   }
-  list.push(pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(Math.max(+S.feed, 150))));
-  return runJob(list, 'Bande envoyée. Choisissez le chiffre le plus noir sans bavure et réglez la Densité dessus.');
+  segs.push({pkts: [pkt(0x19, u16(+S.heat)), pkt(0x1A, u16(Math.max(+S.feed, 150)))]});
+  return runJob(segs, 'Bande envoyée. Choisissez le chiffre le plus noir sans bavure et réglez la Densité dessus.');
+}
+function speedTest() {
+  if (busy) return;
+  const segs = [setup(+S.heat)];
+  for (const k of Object.keys(SPEEDS)) {
+    const b = testBlock(SPEEDS[k].name);
+    segs.push({pkts: bitmapPkts(b.bits, b.h, SPEEDS[k].rpp), rate: SPEEDS[k].rate}, {pkts: [pkt(0x1A, u16(30))]});
+  }
+  segs.push({pkts: [pkt(0x1A, u16(Math.max(+S.feed, 150)))]});
+  return runJob(segs, 'Bande des vitesses envoyée. Gardez la vitesse qui donne le noir le plus franc.');
 }
 async function simple(bytes, label) {
   if (busy) return;
@@ -730,6 +780,10 @@ function ui() {
   $('#strokerow').hidden = S.tab === 'file' && !!+S.dither;
   $('#tints').hidden = S.paper !== 'couleur';
   $('#boostwarn').hidden = !S.boost;
+  const sp = speedOf();
+  $('#speedinfo').textContent = !sp.rate ? 'Vitesse d’origine de l’imprimante.'
+    : (out ? '≈ ' + Math.max(1, Math.round(out.h / sp.rate)) + ' s pour cette impression. ' : '') + 'L’image est envoyée ligne par ligne, au ralenti.';
+  for (const id of ['#speedtest']) $(id).disabled = busy || !ok || state === 'busy';
   $('[data-o="heat"]').classList.toggle('hot', +S.heat > 100);
   const bg = paperBg(); $('#paper').style.background = bg; $('.paperwrap').style.setProperty('--paper', bg);
   for (const id of ['#calib']) $(id).disabled = busy || !ok || state === 'busy';
@@ -766,8 +820,9 @@ document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click',
   if (k === 'tab') return setTab(v);
   if (k === 'paper') { applyPaper(v); save(); syncInputs(); later(false); return; }
   S[k] = k === 'dither' || k === 'stroke' ? +v : v;
-  if (k === 'stroke') remember();
+  if (k === 'stroke' || k === 'speed') remember();
   save(); ui();
+  if (k === 'speed' || k === 'tint') { if (k === 'tint') draw(); return; }
   if (k === 'align') textLater(); else later(false);
 }));
 $('#reset').addEventListener('click', () => { const tab = S.tab; S = {...DEF, tab, custom: {}}; save(); syncInputs(); textLater(); later(true); });
@@ -777,6 +832,7 @@ $('#maxblack').addEventListener('click', () => {
   say('Réglé pour un noir maximal sur ce papier.');
 });
 $('#calib').addEventListener('click', calibration);
+$('#speedtest').addEventListener('click', speedTest);
 $('#txt').addEventListener('input', textLater);
 $('#file').addEventListener('change', e => { onFile(e.target.files[0]); e.target.value = ''; });
 let tPages = 0;
