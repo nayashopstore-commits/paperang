@@ -103,7 +103,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .warn{margin:4px 0 6px;padding:10px 12px;border-radius:10px;background:#2a1830;border:1px solid #7a4a52;color:var(--bad);font-size:14px}
 .sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 @media(min-width:600px){.sheet{align-items:center}}
-.sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000}
+.sheet .card{width:min(100%,460px);display:grid;gap:10px;box-shadow:0 30px 60px -20px #000;max-height:86vh;overflow-y:auto}
+.devs{display:grid;gap:8px}
+.opt.match{border-color:var(--gold)}
 .sheet h2{margin:0 0 4px}
 .opt{display:grid;gap:3px;text-align:left;min-height:66px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--deep)}
 .opt b{font:600 17px/1.2 Outfit,system-ui,sans-serif}
@@ -249,7 +251,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </ol>
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
       <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
-      <p class="ver">Version 5 · Vitesse d’impression</p>
+      <p class="hint" id="apphelp" hidden>Dans l’app Android : touchez <b>Connecter</b> et choisissez l’imprimante. Si elle n’est pas listée, touchez <b>Rechercher à proximité</b>.</p>
+      <p class="ver">Version 6 · App Android</p>
     </details>
   </section>
 </main>
@@ -259,6 +262,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <h2 id="sheet-t">Connecter l’imprimante</h2>
     <button class="opt" type="button" id="via-ble"><b>Bluetooth</b><span>Rien à appairer : choisissez « Paperang » dans la liste.</span></button>
     <button class="opt" type="button" id="via-serial"><b>Bluetooth série</b><span>Si l’imprimante est appairée dans les réglages Bluetooth du téléphone.</span></button>
+    <div id="native-list" hidden>
+      <p class="lbl">Appareils appairés</p>
+      <div class="devs" id="dev-paired"></div>
+      <div class="gap"></div>
+      <button class="ghost" type="button" id="dev-scan">Rechercher à proximité</button>
+      <div class="gap"></div>
+      <div class="devs" id="dev-found"></div>
+    </div>
     <p class="sheet-msg" id="sheet-msg" role="alert"></p>
     <button class="ghost" type="button" id="via-all" hidden>Afficher tous les appareils Bluetooth</button>
     <button class="ghost" type="button" id="sheet-x">Annuler</button>
@@ -277,7 +288,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 {
 const $ = s => document.querySelector(s);
 const W = 576, LB = 72, MAXH = 16000, DPI = 300;
-const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const NATIVE = window.AndroidPrinter || null;
+let PDFJS = NATIVE ? 'pdfjs/' : PDFJS_CDN;
 const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, speed:'rapide', custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
 let S = {...DEF, custom: {}};
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
@@ -442,8 +455,72 @@ async function openBle(dev) {
   return L;
 }
 
+/* App Android : Bluetooth série natif via window.AndroidPrinter */
+const b64ToBytes = b => { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+const bytesToB64 = a => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
+const PAPERANG_RE = /paperang|miaomiao|mmj/i;
+window.__native = {
+  id: 0, writes: new Map(), onConnect: null,
+  onData(b) { onRx(b64ToBytes(b)); },
+  onWrite(id, ok, msg) { const w = this.writes.get(id); if (!w) return; this.writes.delete(id); if (ok) w.res(); else w.rej(new Error(msg || 'écriture impossible')); },
+  onLost() { if (link && link.kind === 'native' && !link.closing) lost(); },
+  onPerms(ok) { if (!$('#sheet').hidden && NATIVE) { if (ok) $('#sheet-msg').textContent = ''; fillPaired(); } },
+  onFound(name, address) {
+    const box = $('#dev-found');
+    if (box.querySelector('[data-addr="' + address + '"]') || $('#dev-paired [data-addr="' + address + '"]')) return;
+    const b = devBtn(name, address);
+    if (PAPERANG_RE.test(name)) box.prepend(b); else box.append(b);
+  },
+  onScanDone() { const b = $('#dev-scan'); b.disabled = false; b.textContent = 'Rechercher à proximité'; if (!$('#dev-found').children.length) $('#sheet-msg').textContent = 'Aucun appareil trouvé. Vérifiez que l’imprimante est allumée.'; }
+};
+function openNative(address, name) {
+  return new Promise((res, rej) => {
+    window.__native.onConnect = (ok, msg) => {
+      window.__native.onConnect = null;
+      if (!ok) return rej(new Error(msg || 'connexion impossible'));
+      const L = {kind: 'native', name};
+      L.write = b => new Promise((r, j) => { const id = ++window.__native.id; window.__native.writes.set(id, {res: r, rej: j}); NATIVE.write(id, bytesToB64(b)); });
+      L.close = async () => { L.closing = true; NATIVE.disconnect(); };
+      res(L);
+    };
+    say('Connexion à ' + (name || 'l’imprimante') + '…');
+    NATIVE.connect(address);
+  });
+}
+function devBtn(name, address) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'opt' + (PAPERANG_RE.test(name) ? ' match' : ''); b.dataset.addr = address;
+  const t = document.createElement('b'); t.textContent = name || 'Appareil sans nom';
+  const sm = document.createElement('span'); sm.textContent = PAPERANG_RE.test(name) ? 'Imprimante Paperang · ' + address : address;
+  b.append(t, sm);
+  b.addEventListener('click', () => go('native', () => openNative(address, name)));
+  return b;
+}
+function fillPaired() {
+  let list = [];
+  try { list = JSON.parse(NATIVE.devices()); } catch (e) {}
+  list.sort((a, b) => PAPERANG_RE.test(b.name) - PAPERANG_RE.test(a.name));
+  const box = $('#dev-paired'); box.textContent = '';
+  if (!list.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aucun appareil appairé. Touchez « Rechercher à proximité ».'; box.append(p); }
+  list.forEach(d => box.append(devBtn(d.name, d.address)));
+}
+function nativeSheet() {
+  $('#native-list').hidden = false; $('#via-ble').hidden = true; $('#via-serial').hidden = true; $('#via-all').hidden = true;
+  $('#dev-found').textContent = '';
+  const m = $('#sheet-msg'); m.textContent = '';
+  if (!NATIVE.hasPermissions()) { m.textContent = 'Autorisez l’accès aux appareils à proximité pour voir l’imprimante.'; NATIVE.askPermissions(); }
+  else if (!NATIVE.ready()) { m.textContent = 'Le Bluetooth est désactivé : activez-le puis rouvrez cette fenêtre.'; NATIVE.enableBluetooth(); }
+  fillPaired();
+  $('#sheet').hidden = false;
+  return new Promise(r => { sheetDone = r; });
+}
+window.receiveNative = (name, type, b64) => { onFile(new File([b64ToBytes(b64)], name || 'partage', {type: type || ''})); };
+window.receiveNativeText = t => { $('#txt').value = t; setTab('text'); textLater(); };
+window.nativeSay = t => say(t);
+
 /* Choix de la méthode (fenêtre) */
 function connect() {
+  if (NATIVE) return nativeSheet();
   if (blocked) { notice('frame'); return Promise.resolve(false); }
   if (!canSerial && !canBle) { notice('na'); return Promise.resolve(false); }
   let last = null; try { last = localStorage.getItem('pp2-via'); } catch (e) {}
@@ -462,7 +539,7 @@ async function go(kind, opener) {
   try {
     const L = await pending;
     link = L; battery = L.battery != null ? L.battery : null;
-    if (L.kind === 'serial') { const d = await query(0x10); battery = d && d.length ? d[0] : null; }
+    if (L.kind !== 'ble') { const d = await query(0x10); battery = d && d.length ? d[0] : null; }
     try { localStorage.setItem('pp2-via', kind); } catch (e) {}
     setConn('on');
     say(L.unsure ? 'Connectée, mais l’imprimante n’a pas répondu. Essayez « Page de test ».' : 'Imprimante connectée.');
@@ -613,7 +690,10 @@ function loadScript(src) {
 }
 async function getPdf() {
   if (pdfLib) return pdfLib;
-  if (!window.pdfjsLib) await loadScript(PDFJS + 'pdf.min.js');
+  if (!window.pdfjsLib) {
+    try { await loadScript(PDFJS + 'pdf.min.js'); }
+    catch (e) { if (PDFJS === PDFJS_CDN) throw e; PDFJS = PDFJS_CDN; await loadScript(PDFJS + 'pdf.min.js'); }
+  }
   pdfLib = window.pdfjsLib; pdfLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
   return pdfLib;
 }
@@ -684,6 +764,7 @@ async function runJob(segs, done) {
   busy = true; ui(); $('#stage').classList.add('printing');
   let lock = null;
   try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  if (NATIVE) try { NATIVE.keepAwake(true); } catch (e) {}
   const total = segs.reduce((a, g) => a + g.pkts.length, 0);
   let sent = 0;
   const tick = () => { const f = sent / total; prog(f); say('Impression… ' + Math.round(f * 100) + ' %'); };
@@ -707,6 +788,7 @@ async function runJob(segs, done) {
     say('Échec de l’envoi : ' + (e.message || e.name) + '. Rallumez l’imprimante puis reconnectez-la.');
   } finally {
     if (lock) lock.release().catch(() => {});
+    if (NATIVE) try { NATIVE.keepAwake(false); } catch (e) {}
     busy = false; ui();
     setTimeout(() => { prog(0); $('#stage').classList.remove('printing'); }, 1200);
   }
@@ -770,7 +852,7 @@ async function simple(bytes, label) {
 
 /* ---------- Interface ---------- */
 function ui() {
-  const ok = canSerial || canBle;
+  const ok = canSerial || canBle || !!NATIVE;
   const p = $('#print');
   p.disabled = !out || busy || !ok || state === 'busy';
   p.textContent = busy ? 'Impression…' : link ? 'Imprimer' : 'Connecter et imprimer';
@@ -854,7 +936,8 @@ $('#txt').addEventListener('input', () => { try { localStorage.setItem('pp2-txt'
 
 syncInputs();
 $('#pane-file').hidden = S.tab !== 'file'; $('#pane-text').hidden = S.tab !== 'text';
-if (blocked) { notice('frame'); setConn('na'); }
+if (NATIVE) { setConn('off'); $('#apphelp').hidden = false; }
+else if (blocked) { notice('frame'); setConn('na'); }
 else if (!canSerial && !canBle) { notice('na'); setConn('na'); }
 else {
   setConn('off');
@@ -869,12 +952,18 @@ $('#via-ble').addEventListener('click', () => go('ble', () => navigator.bluetoot
 $('#via-all').addEventListener('click', () => go('ble', () => navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: BLE_SVC}).then(openBle)));
 $('#via-serial').addEventListener('click', () => go('serial', () => navigator.serial.requestPort(SERIAL_OPTS).then(openSerial)));
 $('#sheet-x').addEventListener('click', () => endSheet(false));
+$('#dev-scan').addEventListener('click', () => {
+  if (!NATIVE) return;
+  if (!NATIVE.hasPermissions()) { NATIVE.askPermissions(); return; }
+  const b = $('#dev-scan'); b.disabled = true; b.textContent = 'Recherche en cours…';
+  $('#sheet-msg').textContent = ''; NATIVE.scan();
+});
 $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) endSheet(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) endSheet(false); });
 if ($('#txt').value.trim()) textLater();
 
 /* ---------- App installée : hors ligne + menu « Partager » d'Android ---------- */
-if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+if (!NATIVE && 'serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 async function receiveShare() {
