@@ -1,0 +1,90 @@
+name: Fabriquer l'APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Construire l'APK
+        run: |
+          set -euo pipefail
+          git fetch -q origin main && git merge -q --ff-only FETCH_HEAD || true
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT=$(ls -d "$SDK"/build-tools/* | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          PLAT=$(ls -d "$SDK"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)
+          echo "Outils : $BT | Plateforme : $PLAT"
+
+          JAVA_SRC=$(ls MainActivity*.java* | head -1)
+          MANIFEST=$(ls AndroidManifest*.xml* | head -1)
+          PAGE=$(ls index*.html | head -1)
+
+          rm -rf build
+          mkdir -p build/assets/pdfjs build/res/mipmap-xxhdpi build/res/mipmap-xxxhdpi build/src/fr/paperang/direct build/obj build/dex
+          cp "$PAGE" build/assets/index.html
+          cp manifest.json icon-192.png icon-512.png build/assets/
+          cp icon-192.png build/res/mipmap-xxhdpi/ic_launcher.png
+          cp icon-512.png build/res/mipmap-xxxhdpi/ic_launcher.png
+          cp "$MANIFEST" build/AndroidManifest.xml
+          cp "$JAVA_SRC" build/src/fr/paperang/direct/MainActivity.java
+
+          PDFJS=https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174
+          curl -fsSL "$PDFJS/pdf.min.js" -o build/assets/pdfjs/pdf.min.js
+          curl -fsSL "$PDFJS/pdf.worker.min.js" -o build/assets/pdfjs/pdf.worker.min.js
+
+          "$BT/aapt2" compile --dir build/res -o build/res.zip
+          "$BT/aapt2" link -o build/base.apk -I "$PLAT/android.jar" \
+            --manifest build/AndroidManifest.xml -A build/assets \
+            --min-sdk-version 24 --target-sdk-version 34 \
+            --version-code "$GITHUB_RUN_NUMBER" --version-name "1.$GITHUB_RUN_NUMBER" \
+            build/res.zip
+
+          javac -proc:none -source 8 -target 8 -encoding UTF-8 -Xlint:-options \
+            -bootclasspath "$PLAT/android.jar" -d build/obj build/src/fr/paperang/direct/MainActivity.java
+          "$BT/d8" --release --min-api 24 --lib "$PLAT/android.jar" --output build/dex $(find build/obj -name '*.class')
+
+          cp build/base.apk build/unsigned.apk
+          (cd build/dex && zip -q ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
+
+          if [ ! -f paperang.keystore ]; then
+            keytool -genkeypair -keystore paperang.keystore -storetype PKCS12 -alias paperang \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass paperang -keypass paperang -dname "CN=Paperang P2 Direct"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add paperang.keystore
+            git commit -m "Clé de signature de l'app (gardez ce fichier)"
+            git push
+          fi
+
+          "$BT/apksigner" sign --ks paperang.keystore --ks-key-alias paperang \
+            --ks-pass pass:paperang --key-pass pass:paperang \
+            --out Paperang-P2.apk build/aligned.apk
+          "$BT/apksigner" verify Paperang-P2.apk
+
+      - name: Publier l'APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" Paperang-P2.apk \
+            --title "Paperang P2 – version ${GITHUB_RUN_NUMBER}" \
+            --notes "Téléchargez Paperang-P2.apk sur votre téléphone Android et ouvrez-le pour l'installer." \
+            --latest
