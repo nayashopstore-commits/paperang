@@ -100,6 +100,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .tints button[aria-pressed=true]{box-shadow:0 0 0 3px var(--gold)}
 .lbl{margin:10px 0 8px;font-size:15px}
 .hot{color:var(--bad)!important;font-weight:700}
+.lab{margin:12px 0 0;padding:4px 14px 12px;border-radius:12px;background:var(--deep);border:1px solid var(--line)}
+.lab .hint{margin-top:4px}
+.lab .ok{color:#9be3b0}
+.lab .ko{color:var(--bad)}
 .warn{margin:4px 0 6px;padding:10px 12px;border-radius:10px;background:#2a1830;border:1px solid #7a4a52;color:var(--bad);font-size:14px}
 .sheet{position:fixed;inset:0;z-index:10;background:#05081acc;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 @media(min-width:600px){.sheet{align-items:center}}
@@ -146,11 +150,15 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
         <span>Choisir une photo ou un PDF</span></label>
       <p class="fname" id="fname" hidden></p>
+      <div class="lab" id="labelopts" hidden>
+        <label class="sw"><span>Adapter en étiquette 57 × 80 mm<small id="labelinfo">Bordereau détecté</small></span><input type="checkbox" id="labelsw"></label>
+        <p class="hint" id="labelcheck"></p>
+      </div>
       <div id="pdfopts" hidden>
         <div class="gap"></div>
         <div class="row" style="grid-template-columns:8.2em minmax(0,1fr)"><label for="pages">Pages</label><input type="text" id="pages" inputmode="numeric" placeholder="toutes (ex. 1-3, 5)"></div>
       </div>
-      <p class="hint">JPG, PNG, WebP, GIF ou PDF. Vous pouvez aussi glisser ou coller une image ici.</p>
+      <p class="hint">JPG, PNG, WebP, GIF ou PDF. Vous pouvez aussi glisser ou coller une image ici. Les bordereaux Mondial Relay, InPost, Colissimo et Chronopost Shop2Shop sont reconnus et mis au format 57 × 80 mm.</p>
     </div>
     <div id="pane-text" hidden>
       <textarea id="txt" placeholder="Écrivez votre texte : liste de courses, note, étiquette…"></textarea>
@@ -252,7 +260,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <p class="hint">Astuce : dans Chrome, ⋮ › <b>Installer l’application</b> l’ajoute à l’écran d’accueil. Vous pourrez ensuite envoyer une photo ou un PDF depuis le menu <b>Partager</b> de n’importe quelle app.</p>
       <p class="hint">Fonctionne avec Chrome sur Android et avec Chrome ou Edge sur ordinateur. Pas dans Firefox ni Safari.</p>
       <p class="hint" id="apphelp" hidden>Dans l’app Android : touchez <b>Connecter</b> et choisissez l’imprimante. Si elle n’est pas listée, touchez <b>Rechercher à proximité</b>.</p>
-      <p class="ver">Version 6 · App Android</p>
+      <p class="ver">Version 7 · App Android</p>
     </details>
   </section>
 </main>
@@ -285,13 +293,455 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </footer>
 
 <script>
+/* ---------- Bordereaux d'expédition → étiquette 57 × 80 mm (300 dpi) ----------
+   Mondial Relay / InPost (France et international), Colissimo, Chronopost Shop2Shop.
+   Les codes sont lus sur le PDF (zxing-wasm), puis redessinés module par module
+   sur la grille de 300 dpi de la P2, et relus à la fin pour vérification. */
+const L57 = (() => {
+  const MM = 300 / 25.4, W = 576, HL = Math.round(80 * MM);
+  const ZX_CDN = 'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/full/index.js';
+  const FONT = 'Arial, "Liberation Sans", Roboto, "Helvetica Neue", Helvetica, sans-serif';
+  const NARROW = 0.82;
+  let ZX = null, local = null;
+
+  /* --- lecteur / générateur de codes (chargé à la demande) --- */
+  const loadJs = src => new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => { s.remove(); rej(new Error(src)); }; document.head.appendChild(s);
+  });
+  async function zx() {
+    if (ZX) return ZX;
+    if (!window.ZXingWASM && local) {
+      try {
+        const r = await fetch(local + 'zxing_full.wasm', {method: 'HEAD'});
+        if (r.ok) {
+          await loadJs(local + 'zxing_full.js');
+          ZXingWASM.prepareZXingModule({overrides: {locateFile: (p, pre) => p.endsWith('.wasm') ? local + p : pre + p}});
+        }
+      } catch (e) {}
+    }
+    if (!window.ZXingWASM) {
+      try { await loadJs(ZX_CDN); } catch (e) { throw new Error('lecteur de codes introuvable (connexion internet ?)'); }
+    }
+    ZX = window.ZXingWASM; return ZX;
+  }
+  const FORMATS = ['Code128', 'DataMatrix', 'Aztec'];
+  async function read(c) {
+    const Z = await zx(), x = c.getContext('2d', {willReadFrequently: true});
+    return Z.readBarcodes(x.getImageData(0, 0, c.width, c.height),
+      {tryHarder: true, tryRotate: true, tryDownscale: true, maxNumberOfSymbols: 12, formats: FORMATS});
+  }
+  /* matrice de modules (1 = noir), regénérée à partir des données lues */
+  async function modules(code) {
+    const Z = await zx();
+    const w = await Z.writeBarcode(code.format === 'Aztec' ? code.bytes : code.text, {format: code.format, forceSquareDataMatrix: true});
+    if (w.error) throw new Error('code ' + code.format + ' : ' + w.error);
+    const s = w.symbol;
+    const rows = [];
+    for (let i = 0; i < s.height; i++) {
+      const r = new Uint8Array(s.width);
+      for (let j = 0; j < s.width; j++) r[j] = s.data[i * s.width + j] < 128 ? 1 : 0;
+      rows.push(r);
+    }
+    return rows;
+  }
+
+  /* --- canevas et texte --- */
+  function mk(w, h) {
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    const x = c.getContext('2d', {willReadFrequently: true});
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    return [c, x];
+  }
+  const fontOf = (size, bold) => `${bold === false ? 400 : 700} ${size}px ${FONT}`;
+  function tw(x, t, size, narrow, bold) {
+    x.save(); x.font = fontOf(size, bold); const w = x.measureText(t).width; x.restore();
+    return narrow ? w * NARROW : w;
+  }
+  function txt(x, t, X, Y, size, narrow, color, bold) {
+    x.save(); x.font = fontOf(size, bold); x.textBaseline = 'top'; x.fillStyle = color || '#000';
+    x.translate(X, Y); if (narrow) x.scale(NARROW, 1); x.fillText(t, 0, 0); x.restore();
+  }
+  function fit(x, t, max, width, narrow) { let s = max; while (s > 10 && tw(x, t, s, narrow) > width) s--; return s; }
+  /* rotation d'un canevas, en degrés dans le sens inverse des aiguilles d'une montre */
+  function turn(c, deg) {
+    deg = ((deg % 360) + 360) % 360; if (!deg) return c;
+    const [o, x] = deg === 180 ? mk(c.width, c.height) : mk(c.height, c.width);
+    if (deg === 90) { x.translate(0, o.height); x.rotate(-Math.PI / 2); }
+    else if (deg === 180) { x.translate(o.width, o.height); x.rotate(Math.PI); }
+    else { x.translate(o.width, 0); x.rotate(Math.PI / 2); }
+    x.drawImage(c, 0, 0); return o;
+  }
+  const fillMods = (x, M, X, Y, k) => {
+    for (let i = 0; i < M.length; i++) for (let j = 0; j < M[i].length; j++) if (M[i][j]) x.fillRect(X + j * k, Y + i * k, k, k);
+  };
+  /* code-barres en long (vertical), numéro lisible à sa droite ; renvoie la largeur occupée */
+  function vbar(x, mods, k, bh, text, fs, spread, X) {
+    const bw = mods.length * k, x0 = Math.floor((HL - bw) / 2);
+    x.save(); x.translate(X, HL); x.rotate(-Math.PI / 2);
+    for (let i = 0; i < mods.length; i++) if (mods[i]) x.fillRect(x0 + i * k, 0, k, bh);
+    const w = tw(x, text, fs), sp = Math.max(0, (bw * spread - w) / Math.max(1, text.length - 1));
+    let u = x0 + (bw - (w + sp * (text.length - 1))) / 2;
+    for (const ch of text) { txt(x, ch, u, bh + 4, fs); u += tw(x, ch, fs) + sp; }
+    x.restore();
+    return {width: bh + fs + 10, bw, margin: x0};
+  }
+  function box(x, X0, Y0, X1, Y1) {     // cadre « Destinataire », trait de 3 px (coordonnées incluses)
+    x.fillRect(X0, Y0, X1 - X0 + 1, 3); x.fillRect(X0, Y1 - 2, X1 - X0 + 1, 3);
+    x.fillRect(X0, Y0, 3, Y1 - Y0 + 1); x.fillRect(X1 - 2, Y0, 3, Y1 - Y0 + 1);
+  }
+
+  /* --- lecture du PDF dans un repère « étiquette debout » --- */
+  function view(page, C, rot) {
+    const [vx0, , , vy1] = page.view;
+    return {
+      page, C, rot, origin: rot ? [0, 0] : [C[0], C[1]],
+      full: rot ? [0, 0, C[3] - C[1], C[2] - C[0]] : C.slice(),
+      pageTL: (X, Y) => [X - vx0, vy1 - Y],
+      map: rot ? (x, y) => [y - C[1], C[2] - x] : (x, y) => [x, y],
+      toPage: rot ? R => [C[2] - R[3], R[0] + C[1], C[2] - R[1], R[2] + C[1]] : R => R
+    };
+  }
+  async function render(v, R, scale) {
+    const P = v.toPage(R);
+    const vp = v.page.getViewport({scale, rotation: 0, offsetX: -P[0] * scale, offsetY: -P[1] * scale});
+    const [c, x] = mk((P[2] - P[0]) * scale, (P[3] - P[1]) * scale);
+    await v.page.render({canvasContext: x, viewport: vp}).promise;
+    return v.rot ? turn(c, 90) : c;
+  }
+  async function spans(v) {
+    const tc = await v.page.getTextContent(), out = [];
+    for (const it of tc.items) {
+      const t = (it.str || '').replace(/\s+/g, ' ').trim(); if (!t) continue;
+      const [a, b, c, d, e, f] = it.transform, st = tc.styles[it.fontName] || {};
+      const asc = st.ascent || 0.9, dsc = st.descent || -0.21, ul = Math.hypot(a, b) || 1, size = Math.hypot(c, d) || 1;
+      const P = (u, h) => v.map(...v.pageTL(e + a / ul * u + c * h, f + b / ul * u + d * h));
+      const o0 = P(0, 0), o1 = P(Math.max(it.width, 0.5), 0), dx = o1[0] - o0[0], dy = o1[1] - o0[1];
+      if (!(dx > 0 && Math.abs(dy) < 0.2 * dx)) continue;          // texte horizontal seulement
+      const q = [P(0, asc), P(it.width, asc), P(0, dsc), P(it.width, dsc)];
+      out.push({x0: Math.min(...q.map(p => p[0])), y0: Math.min(...q.map(p => p[1])),
+        x1: Math.max(...q.map(p => p[0])), y1: Math.max(...q.map(p => p[1])), t, size});
+    }
+    return out;
+  }
+  /* lignes de texte dont le coin haut-gauche (+ m) est dans R, de haut en bas */
+  function lines(sp, R, keep, m = 1) {
+    const s = sp.filter(q => (!keep || keep(q)) && q.x0 + m >= R[0] && q.x0 + m < R[2] && q.y0 + m >= R[1] && q.y0 + m < R[3])
+      .sort((p, q) => (p.y0 + p.y1) - (q.y0 + q.y1));
+    const L = [];
+    for (const q of s) {
+      const c = (q.y0 + q.y1) / 2, l = L.find(l => Math.abs(l.c - c) < 0.35 * Math.min(l.size, q.size));
+      if (l) l.items.push(q); else L.push({c, size: q.size, items: [q]});
+    }
+    return L.sort((a, b) => a.c - b.c).map(l => {
+      const it = l.items.sort((p, q) => p.x0 - q.x0); let str = '';
+      it.forEach((q, i) => { str += (i && q.x0 - it[i - 1].x1 > 0.05 * Math.min(q.size, it[i - 1].size) ? ' ' : '') + q.t; });
+      return str.replace(/\s+/g, ' ').trim();
+    }).filter(Boolean);
+  }
+  const join = (sp, R, sep = ' ', keep) => lines(sp, R, keep).join(sep);
+
+  /* --- reconnaissance du bordereau --- */
+  async function detect(doc) {
+    const page = await doc.getPage(1), tc = await page.getTextContent();
+    const all = tc.items.map(i => i.str).join(' ');
+    const [x0, y0, x1, y1] = page.view, pw = x1 - x0, ph = y1 - y0, portrait = ph > pw;
+    if (portrait && /Receiver/.test(all) && /Sender/.test(all))
+      return {kind: 'mr', name: 'Mondial Relay / InPost (international)', C: [83, 519, 512, 807], rot: 1};
+    if (!portrait && /colissimo/i.test(all))
+      return {kind: 'colissimo', name: 'Colissimo', C: [54, 88, 343, 490], rot: 0};
+    if (portrait && /shop2shop/i.test(all) && /chronopost/i.test(all))
+      return {kind: 'chrono', name: 'Chronopost Shop2Shop', C: [90, 508, 552, 826], rot: 1};
+    if (portrait && /Destinataire/.test(all) && /Exp[ée]diteur/i.test(all))
+      return {kind: 'mr', name: 'Mondial Relay / InPost', C: [0, 0, Math.min(pw, 330), Math.min(ph, 470)], rot: 0};
+    return null;
+  }
+
+  /* --- Mondial Relay / InPost : code-barres à gauche, DataMatrix + logo, bloc de tri --- */
+  async function buildMR(v, sp, codes) {
+    const bar = codes.find(c => c.format === 'Code128' && /^\d{16,}$/.test(c.text));
+    const dmc = codes.find(c => c.format === 'DataMatrix');
+    if (!bar || !dmc) throw new Error('codes du bordereau introuvables');
+    const o = [dmc.R[0] - 198.7, dmc.R[1] - 285.3];                 // repère du modèle MR
+    const R = (a, b, c, d) => [a + o[0], b + o[1], c + o[0], d + o[1]];
+    const dmTop = dmc.R[1] - 1.2;
+    const dest = lines(sp, R(31, 189, 161, 281)).map(t => t.replace(/''/g, "'"));
+    const g = (...r) => join(sp, R(...r));
+    const infos = [`N° Exp. ${g(31, 299, 85, 312)}   Envoi ${g(85, 299, 136, 312)}`,
+      `Poids ${g(31, 327, 85, 340).replace('.', ',')} kg   Colis ${g(136, 327, 194, 340)}`];
+    const RT = R(162.5, 106, 302.0, 254), RX = RT[2];
+    const near = sp.filter(q => q.x0 >= RT[0] && RT[3] - 30 <= q.y0 && q.y0 < dmTop - 2);
+    const low = near.filter(q => q.x1 <= RT[2] + 2).map(q => q.y1);
+    const over = near.filter(q => RT[2] < q.x1 && q.x1 <= RT[2] + 8).map(q => q.x1);
+    if (over.length) RT[2] = Math.max(...over) + 1.5;               // texte qui déborde du cadre (NETHERLAND)
+    if (low.length) RT[3] = Math.max(RT[3], Math.min(Math.max(...low) + 2, dmTop - 1));   // ville de tri sur 2 lignes
+    // logo à droite du DataMatrix (Mondial Relay ou InPost)
+    let logo = null;
+    {
+      const LR = [dmc.R[2] + 2, dmc.R[1], o[0] + 300, dmc.R[3]];
+      if (LR[2] - LR[0] > 10) {
+        const c = await render(v, LR, 300 / 72), x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height).data;
+        let a = c.width, b = c.height, e = -1, f = -1;
+        for (let yy = 0; yy < c.height; yy++) for (let xx = 0; xx < c.width; xx++) {
+          const i = (yy * c.width + xx) * 4;
+          if (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 < 200) { a = Math.min(a, xx); b = Math.min(b, yy); e = Math.max(e, xx); f = Math.max(f, yy); }
+        }
+        if (e - a > 30 && f - b > 30) {
+          const [lc, lx] = mk(e - a + 1, f - b + 1); lx.drawImage(c, -a, -b); logo = lc;
+        }
+      }
+    }
+    const mods = (await modules(bar))[0], M = await modules(dmc), N = M.length, NW = M[0].length;
+
+    const [cv, x] = mk(W, HL);
+    const k = Math.max(...[...Array(11)].map((_, i) => i + 1).filter(k => mods.length * k + 52 <= HL));
+    const b1 = vbar(x, mods, k, 104, bar.text, 30, 0.72, 6);
+    const rx0 = 6 + b1.width + 14, rx1 = W - 4, rw = rx1 - rx0;
+    let size = 34;
+    while (size > 14 && Math.max(...dest.map(t => tw(x, t, size, true))) > rw - 14) size--;
+    const lh = Math.floor(size * 1.12), hh = lh + 4, boxH = hh + 6 + dest.length * lh + 8;
+    const fis = Math.min(26, size - 2), ih = infos.length * (fis + 4);
+    const avail = HL - (6 + boxH + 6 + ih + 6), RW = RT[2] - RT[0], RH = RT[3] - RT[1];
+    let best = null;
+    for (let km = 20; km > 8; km--) {                               // équilibre DataMatrix / bloc de tri
+      const rh = avail - km * N - 2 * km, rwr = Math.min(rw, Math.round(rh * RW / RH));
+      if (rwr <= 0) continue;
+      const score = Math.min(km * N / (20 * MM), rwr / rw);
+      if (!best || score > best.score) best = {score, km, rwr};
+    }
+    const {km, rwr} = best, dmS = km * N, rh = Math.round(rwr * RH / RW), gap = Math.floor((avail - dmS - rh) / 2);
+    let y = 6;
+    box(x, rx0, y, rx1, y + boxH); x.fillRect(rx0, y, rx1 - rx0 + 1, hh + 1);
+    txt(x, 'Destinataire', rx0 + 8, y + 3, Math.min(28, size), false, '#fff');
+    dest.forEach((t, i) => txt(x, t, rx0 + 7, y + hh + 6 + i * lh, size, true));
+    y += boxH + 6;
+    infos.forEach((t, i) => txt(x, t, rx0 + 2, y + i * (fis + 4), fis, true));
+    y += ih + gap;
+    let ox;
+    if (logo) {
+      ox = rx0 + km + 2;
+      let ls = Math.round(dmS * 0.62);
+      const lx = ox + km * NW + Math.max(km + 6, Math.floor((rx1 - (ox + km * NW) - ls) / 2));
+      ls = Math.min(ls, rx1 - lx);
+      const lhh = Math.round(ls * logo.height / logo.width);
+      x.drawImage(logo, lx, y + Math.floor((dmS - lhh) / 2), ls, lhh);
+    } else ox = rx0 + Math.floor((rw - km * NW) / 2);
+    fillMods(x, M, ox, y, km);
+    // bloc de tri : copie du bordereau
+    const rs = rh / RH, big = await render(v, RT, rs * 3), [rb, rbx] = mk(rwr, rh);
+    rbx.drawImage(big, 0, 0, rwr, rh);
+    if (over.length) {
+      const keep = sp.filter(q => q.x1 > RX && q.x0 >= RT[0] && RT[1] <= q.y0 && q.y0 < RT[3]);
+      const d = rbx.getImageData(0, 0, rwr, rh).data;
+      let line = -1;
+      for (let cx = Math.max(0, Math.round((RX - 4 - RT[0]) * rs)); cx < Math.min(rwr, Math.round((RT[2] + 1 - RT[0]) * rs)) && line < 0; cx++) {
+        let n = 0; for (let yy = 0; yy < rh; yy++) if (d[(yy * rwr + cx) * 4] < 200) n++;
+        if (n > 0.4 * rh) line = cx;
+      }
+      rbx.fillStyle = '#fff';
+      if (line >= 0) rbx.fillRect(line - Math.round(1.2 * rs), 0, rwr, rh);
+            for (const q of keep) {
+        const X0 = Math.round((q.x0 - RT[0]) * rs), Y0 = Math.round((q.y0 - RT[1]) * rs), Y1 = Math.round((q.y1 - RT[1]) * rs);
+        rbx.fillStyle = '#fff'; rbx.fillRect(X0 - 1, Y0, rwr, Y1 - Y0 + 1);
+        let s = 200; while (s > 8 && tw(rbx, q.t, s) > (q.x1 - q.x0) * rs) s--;
+        txt(rbx, q.t, X0, Y0 + Math.floor(((Y1 - Y0) - s * 1.12) / 2), s);
+      }
+    }
+    x.drawImage(rb, rx0, HL - 6 - rh);
+    return {canvas: cv, dest, used: [bar, dmc],
+      sizes: {bar: b1.bw / MM, margin: b1.margin / MM, module: k, code2d: dmS / MM, address: size}};
+  }
+
+  /* --- Colissimo : code-barres à gauche, Aztec agrandi, lignes de tri --- */
+  async function buildColissimo(v, sp, codes) {
+    const az = codes.find(c => c.format === 'Aztec'), c128 = codes.find(c => c.format === 'Code128');
+    if (!az || !c128) throw new Error('codes du bordereau introuvables');
+    const dest = lines(sp, [60, 88, 200, 145], null, 0.5);
+    const numcolis = join(sp, [99, 195, 190, 212]);
+    const colis = lines(sp, [210, 196, 236, 226], null, 0.5);
+    const poids = colis.find(s => /kg/i.test(s)) || '', nb = colis.includes('1/1') ? '1/1' : (colis[1] || '');
+    const r1 = join(sp, [55, 275, 214, 293]), svc = join(sp, [282, 279, 337, 293], '');
+    const hub = join(sp, [60, 294, 330, 325], '', q => q.t !== 'Service'), r3 = join(sp, [160, 326, 235, 341], '');
+    const human = join(sp, [140, 420, 255, 432], ''), depot = join(sp, [130, 458, 265, 490], ' ');
+    const mods = (await modules(c128))[0], M = await modules(az), N = M.length;
+
+    const [cv, x] = mk(W, HL);
+    const k1 = Math.max(...[1, 2, 3, 4, 5, 6, 7, 8, 9].filter(k => mods.length * k + 20 * k <= HL));
+    const b1 = vbar(x, mods, k1, 86, human, 24, 0.92, 4);
+    const rx0 = 4 + b1.width + 8, rx1 = W - 3, rw = rx1 - rx0;
+    const bot = [[r1 + '  ' + svc, 34], [hub, 64], [r3, 30], [depot, 44]].map(([t, m]) => [t, fit(x, t, m, rw)]).filter(b => b[0]);
+    const botH = bot.reduce((s, b) => s + b[1], 0) + (bot.length + 1) * 8;
+    const infos = [`Colis ${numcolis}`, `${nb}   ${poids}`], ih = infos.length * 29;
+    let km = 10, avail = 0;
+    for (; km > 2; km--) {
+      if (km * N > rw) continue;
+      avail = HL - 6 - (6 + ih + 10 + km * N + 10 + botH + 6);
+      if (avail >= 34 + 6 + dest.length * Math.floor(24 * 1.1) + 8) break;
+    }
+    const azS = km * N;
+    let size = 40, lh, boxH;
+    for (; size > 18; size--) {
+      lh = Math.floor(size * 1.1); boxH = 34 + 6 + dest.length * lh + 8;
+      if (Math.max(...dest.map(t => tw(x, t, size, true))) <= rw - 14 && boxH <= avail) break;
+    }
+    let y = 6;
+    box(x, rx0, y, rx1, y + boxH); x.fillRect(rx0, y, rx1 - rx0 + 1, 35);
+    txt(x, 'Destinataire', rx0 + 8, y + 3, 26, false, '#fff');
+    dest.forEach((t, i) => txt(x, t, rx0 + 7, y + 34 + 6 + i * lh, size, true));
+    y += boxH + 6;
+    infos.forEach((t, i) => txt(x, t, rx0 + 2, y + i * 29, 25, true));
+    y += ih;
+    const free = HL - 6 - botH - y - azS; y += Math.floor(free / 2);
+    fillMods(x, M, rx0 + Math.floor((rw - azS) / 2), y, km);
+    y += azS + (free - Math.floor(free / 2)) + 4;
+    for (const [t, s] of bot) { txt(x, t, rx0, y, s); y += s + 8; }
+    return {canvas: cv, dest, used: [c128, az],
+      sizes: {bar: b1.bw / MM, margin: b1.margin / MM, module: k1, code2d: azS / MM, address: size}};
+  }
+
+  /* --- Chronopost Shop2Shop : 2 codes-barres à gauche, Aztec + logo, lignes de tri --- */
+  async function buildChrono(v, sp, codes) {
+    const az = codes.find(c => c.format === 'Aztec');
+    const c128 = codes.filter(c => c.format === 'Code128').sort((a, b) => a.bytes.length - b.bytes.length);
+    if (!az || c128.length < 2) throw new Error('codes du bordereau introuvables');
+    const small = c128[0], main = c128[c128.length - 1];
+    const t = (...r) => join(sp, r);
+    let addr = lines(sp, [5, 62, 200, 124]);
+    for (let i = 1; i < addr.length; i++) if (/^\d{5}$/.test(addr[i])) { addr.splice(i - 1, 2, addr[i] + ' ' + addr[i - 1]); break; }
+    const human = t(40, 440, 300, 462).replace(/\s+/g, ' ');
+    const date = t(5, 195, 120, 208).replace('Date :', '').trim();
+    let weight = t(175, 158, 215, 172).replace(/kg/i, '').trim().replace(/^0+/, '').replace('.', ',') || '0';
+    if (weight.startsWith(',')) weight = '0' + weight;
+    const packages = t(180, 139, 210, 151).replace(' of ', '/');
+    const route = {service: t(140, 203, 210, 232), track: t(5, 274, 170, 300), svc2: t(205, 277, 306, 297),
+      big: t(40, 303, 280, 336), mid: t(110, 344, 225, 359), left: t(5, 336, 30, 373), right: t(222, 336, 305, 373)};
+    const mMain = (await modules(main))[0], mSmall = (await modules(small))[0], M = await modules(az), N = M.length;
+    const pv = view(v.page, v.page.view.slice(), 0);
+    const logo0 = turn(await render(pv, [369, 788, 475, 821], 6), 180);
+
+    const [cv, x] = mk(W, HL);
+    const kOf = m => Math.max(...[1, 2, 3, 4, 5, 6, 7, 8, 9].filter(k => m.length * k + 20 * k <= HL));
+    const k1 = kOf(mMain), k2 = Math.min(k1, kOf(mSmall));
+    const b1 = vbar(x, mMain, k1, 64, human, 22, 0.92, 4);
+    const b2 = vbar(x, mSmall, k2, 36, small.text, 18, 0.8, 4 + b1.width + 4);
+    const rx0 = 4 + b1.width + 4 + b2.width + 5, rx1 = W - 1, rw = rx1 - rx0;
+    const infos = [`Colis ${small.text}`, `${date}   ${weight} kg   ${packages}`], ih = infos.length * 29;
+    let km = 6; while (km * N > rw) km--;
+    const azS = km * N, side = rw - azS - 14 > 40, logoH = side ? 0 : 56;
+    const fSrv = fit(x, route.service + '   ' + route.svc2, 30, rw), fTrk = fit(x, 'Track ' + route.track, 30, rw);
+    const fBig = fit(x, route.big, 60, rw), fMid = fit(x, route.left + '  ' + route.mid + '  ' + route.right, 34, rw);
+    const routeH = fSrv + fTrk + fBig + fMid + 4 * 8;
+    const avail = HL - 6 - (6 + ih + 14 + azS + logoH + 14 + routeH + 6);
+    const pre = [];
+    for (const s of addr) {
+      if (s.includes(' - ')) { const i = s.indexOf(' - '); pre.push(s.slice(0, i) + ' -', s.slice(i + 3)); }
+      else if (/^a l'attention de /i.test(s)) pre.push(s.slice(0, 16), s.slice(17));
+      else pre.push(s);
+    }
+    const wrap = (L, size, width) => {
+      const out = [];
+      for (const s of L) {
+        let cur = '';
+        for (const w of s.split(' ')) {
+          const cand = (cur + ' ' + w).trim();
+          if (tw(x, cand, size, true) <= width || !cur) cur = cand; else { out.push(cur); cur = w; }
+        }
+        out.push(cur);
+      }
+      return out;
+    };
+    let ch = null;
+    for (const allow of [false, true]) {
+      for (let size = 40; size > 18 && !ch; size--) {
+        const lh = Math.floor(size * 1.1), L = wrap(pre, size, rw - 14);
+        if (!allow && L.length !== pre.length) continue;
+        const boxH = 34 + 6 + L.length * lh + 8;
+        if (boxH <= avail) ch = {size, lh, L, boxH};
+      }
+      if (ch) break;
+    }
+    if (!ch) { const size = 19, lh = 20, L = wrap(pre, size, rw - 14); ch = {size, lh, L, boxH: 34 + 6 + L.length * lh + 8}; }
+    let y = 6;
+    box(x, rx0, y, rx1, y + ch.boxH); x.fillRect(rx0, y, rx1 - rx0 + 1, 35);
+    txt(x, 'Destinataire', rx0 + 8, y + 3, 26, false, '#fff');
+    ch.L.forEach((s, i) => txt(x, s, rx0 + 7, y + 34 + 6 + i * ch.lh, ch.size, true));
+    y += ch.boxH + 6;
+    infos.forEach((s, i) => txt(x, s, rx0 + 2, y + i * 29, 25, true));
+    y += ih;
+    const free = HL - 6 - routeH - y - azS - logoH; y += Math.floor(free / 2);
+    fillMods(x, M, rx0, y, km);
+    if (side) {
+      const lw = rx1 - (rx0 + azS + 14), lg = turn(logo0, 90), sc = Math.min(lw / lg.width, azS / lg.height);
+      const w = Math.round(lg.width * sc), h = Math.round(lg.height * sc);
+      x.drawImage(lg, rx0 + azS + 14 + Math.floor((lw - w) / 2), y + Math.floor((azS - h) / 2), w, h);
+    } else {
+      const sc = (logoH - 12) / logo0.height, w = Math.round(logo0.width * sc);
+      x.drawImage(logo0, rx0 + Math.floor((azS - w) / 2), y + azS + 10, w, logoH - 12);
+    }
+    y += azS + logoH + (free - Math.floor(free / 2));
+    txt(x, route.service, rx0, y, fSrv); txt(x, route.svc2, rx1 - tw(x, route.svc2, fSrv), y, fSrv); y += fSrv + 8;
+    txt(x, 'Track ' + route.track, rx0, y, fTrk); y += fTrk + 8;
+    txt(x, route.big, rx0, y, fBig); y += fBig + 8;
+    let xx = rx0;
+    for (const part of [route.left, route.mid, route.right]) { txt(x, part, xx, y, fMid); xx += tw(x, part + '  ', fMid); }
+    return {canvas: cv, dest: addr, used: [main, small, az],
+      sizes: {bar: b1.bw / MM, margin: b1.margin / MM, module: k1, code2d: azS / MM, address: ch.size}};
+  }
+
+  /* --- noir et blanc pur, puis relecture des codes (net, bavé, pâle) --- */
+  function binarize(c, t = 160) {
+    const x = c.getContext('2d', {willReadFrequently: true}), im = x.getImageData(0, 0, c.width, c.height), d = im.data;
+    for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8 > t ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    x.putImageData(im, 0, 0); return c;
+  }
+  function variant(c, kind) {
+    const pad = kind === 'carton' ? 80 : 0, [o, x] = mk(c.width + 2 * pad, c.height + 2 * pad);
+    if (pad) { x.fillStyle = 'rgb(70,70,70)'; x.fillRect(0, 0, o.width, o.height); }
+    x.filter = kind === 'bave' ? 'blur(1.5px)' : 'blur(1px)'; x.drawImage(c, pad, pad); x.filter = 'none';
+    if (kind === 'pale') {
+      const im = x.getImageData(0, 0, o.width, o.height), d = im.data;
+      for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 110 + d[i] * 145 / 255;
+      x.putImageData(im, 0, 0);
+    }
+    return o;
+  }
+  async function check(c, used) {
+    const want = [...new Set(used.map(u => u.format + '|' + u.text))], res = {};
+    for (const [k, im] of [['net', c], ['bave', variant(c, 'bave')], ['pale', variant(c, 'pale')], ['carton', variant(c, 'carton')]]) {
+      const got = new Set((await read(im)).map(r => r.format + '|' + r.text));
+      res[k] = want.filter(w => got.has(w)).length;
+    }
+    return {total: want.length, res, ok: Object.values(res).every(n => n === want.length)};
+  }
+
+  async function build(doc, info) {
+    const page = await doc.getPage(1), v = view(page, info.C, info.rot);
+    const sc = (info.kind === 'chrono' ? 400 : 300) / 72, img = await render(v, v.full, sc);
+    const codes = (await read(img)).filter(r => r.isValid !== false).map(r => {
+      const p = r.position, xs = [p.topLeft.x, p.topRight.x, p.bottomLeft.x, p.bottomRight.x], ys = [p.topLeft.y, p.topRight.y, p.bottomLeft.y, p.bottomRight.y];
+      return {format: r.format, text: r.text, bytes: r.bytes,
+        R: [Math.min(...xs) / sc + v.origin[0], Math.min(...ys) / sc + v.origin[1], Math.max(...xs) / sc + v.origin[0], Math.max(...ys) / sc + v.origin[1]]};
+    });
+    const sp = await spans(v);
+    const r = await (info.kind === 'colissimo' ? buildColissimo : info.kind === 'chrono' ? buildChrono : buildMR)(v, sp, codes);
+    binarize(r.canvas);
+    r.check = await check(r.canvas, r.used);
+    r.kind = info.kind; r.name = info.name;
+    return r;
+  }
+
+  return {detect, build, setLocal: p => { local = p; }, MM, W, HL};
+})();
+</script>
+<script>
 {
 const $ = s => document.querySelector(s);
 const W = 576, LB = 72, MAXH = 16000, DPI = 300;
 const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 const NATIVE = window.AndroidPrinter || null;
 let PDFJS = NATIVE ? 'pdfjs/' : PDFJS_CDN;
-const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, speed:'rapide', custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left'};
+const DEF = {tab:'file', paper:'standard', tint:'jaune', stroke:0, speed:'rapide', custom:{}, boost:false, dither:1, bright:0, contrast:100, thresh:128, heat:75, feed:300, rotate:false, size:40, bold:false, align:'left', label:true};
 let S = {...DEF, custom: {}};
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp2-set') || '{}')); } catch (e) {}
 if (!S.custom || typeof S.custom !== 'object') S.custom = {};
@@ -568,12 +1018,13 @@ async function disconnect() {
 /* ---------- Image : sources → luminance 576 px → 1 bit ---------- */
 let fileSrc = [], textSrc = [], base = null, out = null, pdfDoc = null, pdfLib = null;
 const sources = () => S.tab === 'text' ? textSrc : fileSrc;
+const isLabel = () => S.tab === 'file' && fileSrc.length === 1 && !!fileSrc[0].label;
 
 function rasterize() {
   const src = sources();
   if (!src.length) { base = null; return; }
-  const GAP = src.length > 1 ? 28 : 0;
-  const parts = src.map(s => ({s, h: Math.max(1, Math.round((S.rotate ? s.w : s.h) * W / (S.rotate ? s.h : s.w)))}));
+  const GAP = src.length > 1 ? 28 : 0, rot = S.rotate && !isLabel();
+  const parts = src.map(s => ({s, h: Math.max(1, Math.round((rot ? s.w : s.h) * W / (rot ? s.h : s.w)))}));
   let H = parts.reduce((a, p) => a + p.h, 0) + GAP * (parts.length - 1), cut = false;
   if (H > MAXH) { H = MAXH; cut = true; }
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -584,7 +1035,7 @@ function rasterize() {
   for (const p of parts) {
     if (y >= H) break;
     x.save();
-    if (S.rotate) { x.translate(W, y); x.rotate(Math.PI / 2); x.drawImage(p.s.img, 0, 0, p.h, W); }
+    if (rot) { x.translate(W, y); x.rotate(Math.PI / 2); x.drawImage(p.s.img, 0, 0, p.h, W); }
     else x.drawImage(p.s.img, 0, y, W, p.h);
     x.restore(); y += p.h + GAP;
   }
@@ -598,7 +1049,10 @@ function process() {
   for (let i = 0; i < n; i++) g[i] = Math.max(0, Math.min(255, (lum[i] - 128) * k + 128 + br));
   let m = new Uint8Array(n);
   const dith = S.tab === 'file' && +S.dither;
-  if (dith) {
+  if (isLabel()) {
+    /* étiquette déjà en noir et blanc pur : aucun réglage, pour garder les codes exacts */
+    for (let i = 0; i < n; i++) if (lum[i] < 128) m[i] = 1;
+  } else if (dith) {
     for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, o = g[i], v = o < 128 ? 0 : 255, e = o - v;
       if (!v) m[i] = 1;
@@ -724,18 +1178,54 @@ async function renderPdf() {
   $('#fname').textContent = $('#fname').dataset.name + ' · ' + (list.length === n ? n + ' page' + (n > 1 ? 's' : '') : list.length + ' page' + (list.length > 1 ? 's' : '') + ' sur ' + n);
   say('');
 }
+/* ---------- Bordereaux : étiquette 57 × 80 mm ---------- */
+let labelInfo = null;
+if (NATIVE) L57.setLocal('zxing/');
+async function makeLabel() {
+  const fn = $('#fname'), chk = $('#labelcheck');
+  $('#pdfopts').hidden = true; chk.className = 'hint'; chk.textContent = 'Lecture des codes…';
+  say('Adaptation du bordereau…');
+  try {
+    const r = await L57.build(pdfDoc, labelInfo);
+    fileSrc = [{img: r.canvas, w: r.canvas.width, h: r.canvas.height, label: true}];
+    fn.textContent = fn.dataset.name + ' · étiquette 57 × 80 mm';
+    $('#labelinfo').textContent = labelInfo.name + (r.dest[0] ? ' · ' + r.dest[0] : '');
+    const c = r.check;
+    chk.className = 'hint ' + (c.ok ? 'ok' : 'ko');
+    chk.textContent = c.ok
+      ? '✓ ' + c.total + ' codes sur ' + c.total + ' relus sur l’étiquette, même flous ou pâles. Réglages de l’image ignorés pour garder les codes nets.'
+      : '⚠ Seuls ' + c.res.net + ' codes sur ' + c.total + ' sont relus : vérifiez l’aperçu ou imprimez le PDF tel quel (désactivez l’option).';
+    say('');
+  } catch (e) {
+    chk.className = 'hint ko';
+    chk.textContent = 'Adaptation impossible : ' + (e.message || e.name) + '. Le PDF sera imprimé tel quel.';
+    fn.textContent = fn.dataset.name;
+    $('#pdfopts').hidden = false; await renderPdf();
+  }
+}
+$('#labelsw').addEventListener('change', async e => {
+  S.label = e.target.checked; save();
+  if (!pdfDoc || !labelInfo) return;
+  if (S.label) await makeLabel();
+  else { $('#labelcheck').textContent = ''; $('#pdfopts').hidden = false; await renderPdf(); }
+  later(true);
+});
 async function onFile(f) {
   if (!f) return;
   const fn = $('#fname');
   fn.hidden = false; fn.dataset.name = f.name || 'Image collée'; fn.textContent = fn.dataset.name;
-  pdfDoc = null; $('#pdfopts').hidden = true;
+  pdfDoc = null; labelInfo = null; $('#pdfopts').hidden = true; $('#labelopts').hidden = true;
   try {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')) {
       say('Ouverture du PDF…');
       const lib = await getPdf();
       pdfDoc = await lib.getDocument({data: new Uint8Array(await f.arrayBuffer())}).promise;
-      $('#pdfopts').hidden = false; $('#pages').value = '';
-      await renderPdf();
+      $('#pages').value = '';
+      try { labelInfo = await L57.detect(pdfDoc); } catch (e) { labelInfo = null; }
+      $('#labelopts').hidden = !labelInfo;
+      if (labelInfo) { $('#labelinfo').textContent = labelInfo.name + ' détecté'; $('#labelcheck').textContent = ''; }
+      if (labelInfo && S.label) await makeLabel();
+      else { $('#pdfopts').hidden = false; await renderPdf(); }
     } else if ((f.type || '').startsWith('text/') || /\.txt$/i.test(f.name || '')) {
       $('#txt').value = await f.text(); fn.hidden = true; setTab('text'); textLater(); return;
     } else {
@@ -877,6 +1367,7 @@ function ui() {
   });
 }
 function syncInputs() {
+  $('#labelsw').checked = !!S.label;
   $('#heat').max = heatMax();
   if (+S.heat > heatMax()) S.heat = heatMax();
   document.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k]; });
